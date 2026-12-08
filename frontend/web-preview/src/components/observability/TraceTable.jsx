@@ -1,0 +1,98 @@
+import React from 'react';
+import { INTENT_META } from '../../data/mockTraces';
+
+const PATH_BADGE = {
+  'Full LLM': 'bg-violet-100 text-violet-800 border-violet-300 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30',
+  'Direct Bypass': 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30',
+  RAG: 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30',
+  Vision: 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-300 dark:bg-fuchsia-500/15 dark:text-fuchsia-300 dark:border-fuchsia-500/30',
+};
+
+const STATUS_DOT = {
+  SUCCESS: 'bg-emerald-500 dark:bg-emerald-400',
+  BYPASSED_LLM: 'bg-amber-500 dark:bg-amber-400',
+  CACHE_HIT: 'bg-sky-500 dark:bg-sky-400',
+  ERROR: 'bg-rose-500',
+};
+
+export default function TraceTable({ traces, selectedTraceId, onSelectTrace }) {
+  if (!traces.length) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-950">
+        <p className="text-sm font-medium text-slate-700 dark:text-slate-300">No traces match current filters</p>
+        <p className="text-xs text-slate-500 mt-1">Try clearing search or resetting intent/status dropdowns.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 overflow-auto bg-white dark:bg-slate-950">
+      <table className="w-full text-left border-collapse">
+        <thead className="sticky top-0 z-10 bg-slate-100/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <tr>
+            <th className="py-2.5 pl-3 pr-2 font-semibold">Timestamp</th>
+            <th className="py-2.5 px-2 font-semibold">Query Snippet</th>
+            <th className="py-2.5 px-2 font-semibold">Intent</th>
+            <th className="py-2.5 px-2 font-semibold">Path</th>
+            <th className="py-2.5 px-2 font-semibold text-right">Total</th>
+            <th className="py-2.5 pl-2 pr-3 font-semibold">Device / Conv</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/80 text-xs">
+          {traces.map((trace) => {
+            const isSelected = trace.id === selectedTraceId;
+            const intentMeta = INTENT_META[trace.intent] || INTENT_META.OUT_OF_SCOPE_GENERAL;
+            const pathStyle =
+              PATH_BADGE[trace.pathType] ||
+              'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+            const statusDot = STATUS_DOT[trace.status] || 'bg-slate-400';
+
+            return (
+              <tr
+                key={trace.id}
+                onClick={() => onSelectTrace(trace)}
+                className={`cursor-pointer transition-colors ${
+                  isSelected
+                    ? 'bg-emerald-50 dark:bg-emerald-500/10 border-l-2 border-l-emerald-500 dark:border-l-emerald-400'
+                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 border-l-2 border-l-transparent'
+                }`}
+              >
+                <td className="py-2.5 pl-3 pr-2 whitespace-nowrap font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center gap-1.5">
+                    <span className={`w-1.5 h-1.5 rounded-full ${statusDot}`} title={trace.status} />
+                    <span>{trace.displayTime}</span>
+                  </div>
+                </td>
+                <td className="py-2.5 px-2 max-w-[165px]">
+                  <p className="truncate font-medium text-slate-900 dark:text-slate-100" title={trace.rawQuery}>
+                    {trace.querySnippet}
+                  </p>
+                  <span className="text-[10px] font-mono text-slate-500">{trace.languageTag}</span>
+                </td>
+                <td className="py-2.5 px-2 whitespace-nowrap">
+                  <span
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${intentMeta.badgeClass}`}
+                  >
+                    {intentMeta.shortLabel}
+                  </span>
+                </td>
+                <td className="py-2.5 px-2 whitespace-nowrap">
+                  <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-medium ${pathStyle}`}>
+                    {trace.pathType}
+                  </span>
+                </td>
+                <td className="py-2.5 px-2 whitespace-nowrap text-right font-mono text-[11px] text-slate-800 dark:text-slate-200">
+                  {trace.totalMs}ms
+                </td>
+                <td className="py-2.5 pl-2 pr-3 whitespace-nowrap font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                  <div>{trace.deviceId}</div>
+                  <div className="text-slate-400 dark:text-slate-500">{trace.conversationId.slice(0, 8)}…</div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
