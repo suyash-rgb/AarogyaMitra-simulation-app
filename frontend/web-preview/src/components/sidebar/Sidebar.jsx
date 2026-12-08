@@ -52,11 +52,6 @@ export default function Sidebar({
           onClick={() => setShowSettingsDrawer(true)}
           title="Open Settings"
         >
-          <img
-            src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80"
-            alt="Leo (You)"
-            className="w-10 h-10 rounded-full object-cover border-2 border-[#00a884]"
-          />
           <div>
             <h3 className="font-semibold text-sm text-gray-800 dark:text-gray-100 leading-tight">Leo (You)</h3>
             <span className="text-[10px] text-[#00a884] font-medium flex items-center gap-1">
@@ -131,18 +126,6 @@ export default function Sidebar({
             )}
           </div>
         </div>
-      </div>
-
-      {/* Language Quick Badge Bar */}
-      <div className="bg-gray-50 dark:bg-[#111b21] px-3 py-2 flex items-center justify-end border-b border-gray-200 dark:border-[#222d34] text-xs">
-
-        <button
-          onClick={onOpenLanguageModal}
-          className="flex items-center gap-1.5 bg-white dark:bg-[#202c33] hover:bg-gray-200 dark:hover:bg-[#2a3942] text-gray-700 dark:text-gray-200 px-3 py-1 rounded-full border border-gray-200 dark:border-gray-700 transition-all font-medium shadow-xs"
-        >
-          <Globe className="w-3.5 h-3.5 text-[#00a884]" />
-          <span>{currentLanguageObj?.native || 'English'}</span>
-        </button>
       </div>
 
       {/* Search Input Bar */}
