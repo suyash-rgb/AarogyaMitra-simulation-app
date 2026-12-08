@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Sun,
   Moon,
+  ShieldCheck,
 } from 'lucide-react';
 import { INTENT_CLASSES, INTENT_META } from '../../data/mockTraces';
 import { useTheme } from '../../context/ThemeContext';
@@ -36,6 +37,7 @@ import NodeInspectorDrawer from './NodeInspectorDrawer';
 import SessionInspector from './SessionInspector';
 import PromptModelRegistry from './PromptModelRegistry';
 import RagCacheAnalytics from './RagCacheAnalytics';
+import EvaluationsDashboard from '../EvaluationsDashboard';
 
 const NAV_ITEMS = [
   { id: 'traces', label: 'Live Traces', icon: Activity },
@@ -43,6 +45,7 @@ const NAV_ITEMS = [
   { id: 'sessions', label: 'Sessions & Memory', icon: Users },
   { id: 'prompts', label: 'Prompt & Model Registry', icon: FileCode2 },
   { id: 'rag', label: 'RAG & Cache Analytics', icon: Database },
+  { id: 'evaluations', label: 'Evaluations & Guardrails', icon: ShieldCheck },
 ];
 
 function MiniSparkline({ values = [] }) {
@@ -427,6 +430,32 @@ export default function ObservabilityDashboard() {
                             <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[10px] text-slate-700 dark:text-slate-300">
                               {selectedTrace.status}
                             </span>
+                            {selectedTrace.evalSummary && (
+                              <>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-semibold ${
+                                    selectedTrace.evalSummary.fcrStatus === 'PASS'
+                                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                                      : 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
+                                  }`}
+                                >
+                                  {selectedTrace.evalSummary.fcrStatus === 'PASS'
+                                    ? 'FCR: PASS'
+                                    : 'LEAK DETECTED'}
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-semibold ${
+                                    selectedTrace.evalSummary.faithfulness >= 0.8
+                                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                                      : selectedTrace.evalSummary.faithfulness < 0.5
+                                      ? 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
+                                      : 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                                  }`}
+                                >
+                                  Faithfulness: {selectedTrace.evalSummary.faithfulness.toFixed(2)}
+                                </span>
+                              </>
+                            )}
                           </div>
                           <div className="mt-1 text-xs text-slate-700 dark:text-slate-300 truncate">
                             <span className="text-slate-500">Query:</span> &ldquo;{selectedTrace.rawQuery}&rdquo;
@@ -542,6 +571,9 @@ export default function ObservabilityDashboard() {
 
         {/* VIEW 5: RAG & CACHE ANALYTICS */}
         {activeNav === 'rag' && <RagCacheAnalytics analytics={ragAnalytics} />}
+
+        {/* VIEW 6: EVALUATIONS & GUARDRAILS */}
+        {activeNav === 'evaluations' && <EvaluationsDashboard />}
       </main>
 
       {/* Slide-Over Node Inspector Drawer */}

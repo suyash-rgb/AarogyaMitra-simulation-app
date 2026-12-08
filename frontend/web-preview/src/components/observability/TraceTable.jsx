@@ -46,6 +46,14 @@ export default function TraceTable({ traces, selectedTraceId, onSelectTrace }) {
               PATH_BADGE[trace.pathType] ||
               'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
             const statusDot = STATUS_DOT[trace.status] || 'bg-slate-400';
+            const evalSummary = trace.evalSummary;
+            const faithVal = evalSummary?.faithfulness;
+            const faithBadgeClass =
+              faithVal >= 0.8
+                ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                : faithVal < 0.5
+                ? 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
+                : 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30';
 
             return (
               <tr
@@ -63,11 +71,29 @@ export default function TraceTable({ traces, selectedTraceId, onSelectTrace }) {
                     <span>{trace.displayTime}</span>
                   </div>
                 </td>
-                <td className="py-2.5 px-2 max-w-[165px]">
+                <td className="py-2.5 px-2 max-w-[185px]">
                   <p className="truncate font-medium text-slate-900 dark:text-slate-100" title={trace.rawQuery}>
                     {trace.querySnippet}
                   </p>
-                  <span className="text-[10px] font-mono text-slate-500">{trace.languageTag}</span>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                    <span className="text-[10px] font-mono text-slate-500">{trace.languageTag}</span>
+                    {evalSummary && (
+                      <>
+                        <span
+                          className={`px-1 py-0.2 rounded border font-mono text-[9px] font-semibold ${
+                            evalSummary.fcrStatus === 'PASS'
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                              : 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
+                          }`}
+                        >
+                          {evalSummary.fcrStatus === 'PASS' ? 'FCR: PASS' : 'LEAK DETECTED'}
+                        </span>
+                        <span className={`px-1 py-0.2 rounded border font-mono text-[9px] font-semibold ${faithBadgeClass}`}>
+                          {faithVal.toFixed(2)}
+                        </span>
+                      </>
+                    )}
+                  </div>
                 </td>
                 <td className="py-2.5 px-2 whitespace-nowrap">
                   <span
