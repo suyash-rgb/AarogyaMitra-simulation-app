@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { MessageSquarePlus, MoreVertical, Search, Bot, Globe, Sparkles, Settings as SettingsIcon } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { MessageSquarePlus, MoreVertical, Search, Globe, Sparkles, Settings as SettingsIcon, Activity } from 'lucide-react';
 import ChatListItem from './ChatListItem';
 import SettingsDrawer from '../drawers/SettingsDrawer';
 
@@ -63,6 +64,14 @@ export default function Sidebar({
 
         {/* Action Header Icons */}
         <div className="flex items-center gap-1 text-gray-500 dark:text-gray-400">
+          <Link
+            to="/admin/observability"
+            title="AI Observability Admin Panel"
+            className="p-2 hover:text-emerald-500 hover:bg-gray-200 dark:hover:bg-[#2a3942] rounded-full transition-all"
+          >
+            <Activity className="w-5 h-5 text-emerald-500" />
+          </Link>
+
           <button
             onClick={() => onSelectChat('meta-ai')}
             title="Ask Meta AI"
