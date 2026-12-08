@@ -22,7 +22,7 @@ apiClient.interceptors.request.use((config) => {
 /**
  * Intelligent Intent Classifier & Query Router
  */
-export async function classifyQuery(userQuery) {
+export async function classifyQuery(userQuery, conversationId = null) {
   const userState = getUserState();
   const lang = getCurrentLanguage();
   const q = userQuery.toLowerCase().trim();
@@ -59,7 +59,8 @@ export async function classifyQuery(userQuery) {
       user_context: {
         state: userState,
         language: lang
-      }
+      },
+      conversation_id: conversationId
     });
 
     if (res.data && res.data.response_data) {
@@ -133,4 +134,14 @@ export async function fetchTTS(text, langTag) {
     console.error('Failed to fetch TTS:', e);
     throw e;
   }
+}
+
+/**
+ * Reset backend conversation context for the given conversation ID
+ */
+export async function resetConversationContext(conversationId) {
+  const res = await apiClient.post(
+    `/api/v1/conversations/reset?conversation_id=${encodeURIComponent(conversationId)}`
+  );
+  return res.data;
 }

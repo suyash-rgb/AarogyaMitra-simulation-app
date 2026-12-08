@@ -10,8 +10,18 @@ import NewChatModal from '../modals/NewChatModal';
 import ThemeModal from '../modals/ThemeModal';
 import ProfileDrawer from '../drawers/ProfileDrawer';
 import { INITIAL_CHATS, INDIC_LANGUAGES } from '../../data/mockData';
-import { getSavedChats, saveChats, getUserState, setUserState as saveUserState, getCurrentLanguage, setCurrentLanguage as saveLanguage } from '../../utils/storage';
-import { classifyQuery } from '../../services/api';
+import {
+  getSavedChats,
+  saveChats,
+  getUserState,
+  setUserState as saveUserState,
+  getCurrentLanguage,
+  setCurrentLanguage as saveLanguage,
+  getOrCreateActiveConversationId,
+  touchConversationActivity,
+  rotateConversationId
+} from '../../utils/storage';
+import { classifyQuery, resetConversationContext } from '../../services/api';
 import { playNotificationSound } from '../../utils/audio';
 
 import { getTranslation } from '../../data/translations';
@@ -70,6 +80,11 @@ export default function WhatsAppLayout() {
 
     // If chat is with official bot (Aarogya Mitra or Meta AI), process AI response
     if (activeChatId === 'ai-bot' || activeChatId === 'meta-ai') {
+      const convId = activeChatId === 'ai-bot' ? getOrCreateActiveConversationId() : null;
+      if (activeChatId === 'ai-bot') {
+        touchConversationActivity();
+      }
+
       setTimeout(async () => {
         let botResponse = null;
 
@@ -79,7 +94,7 @@ export default function WhatsAppLayout() {
             message: `🤖 **Meta AI Response**:\n\nRegarding *"${text}"*, I am here to provide quick general answers. For specialized government health schemes or PHC locations, switch to **Aarogya Mitra**.`
           };
         } else {
-          botResponse = await classifyQuery(text);
+          botResponse = await classifyQuery(text, convId);
         }
 
         const botMsgTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -127,6 +142,35 @@ export default function WhatsAppLayout() {
 
   const handleSendAudio = (audioUrl, duration) => {
     handleSendMessage('', { audioUrl, audioDuration: duration });
+  };
+
+  // Start a new AI conversation thread and reset backend context
+  const startNewChat = async () => {
+    const convId = getOrCreateActiveConversationId();
+    try {
+      if (convId) {
+        await resetConversationContext(convId);
+      }
+    } catch (err) {
+      console.warn('Conversation reset API unavailable, rotating locally:', err.message);
+    }
+    rotateConversationId();
+
+    const initialAiBot = INITIAL_CHATS.find((c) => c.id === 'ai-bot');
+    if (initialAiBot) {
+      setChats((prevChats) =>
+        prevChats.map((c) =>
+          c.id === 'ai-bot'
+            ? {
+                ...initialAiBot,
+                messages: initialAiBot.messages.map((m) => ({ ...m })),
+                unreadCount: 0
+              }
+            : c
+        )
+      );
+      setActiveChatId('ai-bot');
+    }
   };
 
   // Quick Reply Button Click
@@ -255,6 +299,7 @@ export default function WhatsAppLayout() {
           onBookDoctor={handleBookDoctor}
           onViewSchemeDetails={(scheme) => setSelectedScheme(scheme)}
           onOpenProfile={() => setIsProfileOpen(true)}
+          onStartNewChat={startNewChat}
           onContextMenu={handleContextMenu}
           onBackToSidebar={() => setActiveChatId(null)}
         />

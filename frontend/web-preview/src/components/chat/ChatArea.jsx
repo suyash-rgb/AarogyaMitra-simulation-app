@@ -1,5 +1,5 @@
-import React from 'react';
-import { Phone, Search, MoreVertical, BadgeCheck, Lock, Shield, Stethoscope, ArrowLeft } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Phone, Search, MoreVertical, BadgeCheck, Lock, Stethoscope, ArrowLeft, MessageSquarePlus, Info } from 'lucide-react';
 import MessageList from './MessageList';
 import InputBar from './InputBar';
 
@@ -12,9 +12,23 @@ export default function ChatArea({
   onBookDoctor,
   onViewSchemeDetails,
   onOpenProfile,
+  onStartNewChat,
   onContextMenu,
   onBackToSidebar
 }) {
+  const [showMenu, setShowMenu] = useState(false);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    if (!showMenu) return;
+    const handleClickOutside = (event) => {
+      if (menuRef.current && !menuRef.current.contains(event.target)) {
+        setShowMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showMenu]);
   if (!activeChat) {
     // Default Unselected Welcome Screen
     return (
@@ -101,13 +115,40 @@ export default function ChatArea({
           >
             <Search className="w-5 h-5" />
           </button>
-          <button
-            onClick={onOpenProfile}
-            title="Menu"
-            className="p-2 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-200 dark:hover:bg-[#2a3942] rounded-full transition-all"
-          >
-            <MoreVertical className="w-5 h-5" />
-          </button>
+          <div className="relative" ref={menuRef}>
+            <button
+              onClick={() => setShowMenu((prev) => !prev)}
+              title="Menu"
+              className="p-2 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-200 dark:hover:bg-[#2a3942] rounded-full transition-all"
+            >
+              <MoreVertical className="w-5 h-5" />
+            </button>
+
+            {showMenu && (
+              <div className="absolute right-0 top-10 z-30 w-48 bg-white dark:bg-[#233138] border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl py-1 text-xs text-gray-800 dark:text-gray-200">
+                <button
+                  onClick={() => {
+                    setShowMenu(false);
+                    onStartNewChat?.();
+                  }}
+                  className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-gray-100 dark:hover:bg-[#182229] transition-all text-left font-medium"
+                >
+                  <MessageSquarePlus className="w-4 h-4 text-[#00a884]" />
+                  <span>New Chat</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setShowMenu(false);
+                    onOpenProfile?.();
+                  }}
+                  className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-gray-100 dark:hover:bg-[#182229] transition-all text-left"
+                >
+                  <Info className="w-4 h-4 text-[#00a884]" />
+                  <span>Contact Info</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
