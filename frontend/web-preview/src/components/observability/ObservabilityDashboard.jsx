@@ -18,8 +18,6 @@ import {
   Moon,
   ShieldCheck,
   ArrowLeft,
-  ChevronDown,
-  ChevronUp,
   X,
 } from 'lucide-react';
 import { INTENT_CLASSES, INTENT_META } from '../../data/mockTraces';
@@ -89,7 +87,6 @@ export default function ObservabilityDashboard() {
   const [topology, setTopology] = useState({ zones: [], nodes: [], edges: [] });
   const [traces, setTraces] = useState([]);
   const [selectedTrace, setSelectedTrace] = useState(null);
-  const [isTableExpanded, setIsTableExpanded] = useState(false);
   const [activeTraceTab, setActiveTraceTab] = useState('graph'); // 'graph' | 'waterfall' | 'context'
   const [inspectedNode, setInspectedNode] = useState(null);
 
@@ -133,9 +130,6 @@ export default function ObservabilityDashboard() {
   }, [filters]);
 
   const handleSelectTrace = (trace) => {
-    if (!selectedTrace) {
-      setIsTableExpanded(false);
-    }
     setSelectedTrace(trace);
     setInspectedNode(null);
   };
@@ -143,7 +137,6 @@ export default function ObservabilityDashboard() {
   const handleCloseTraceDetail = () => {
     setSelectedTrace(null);
     setInspectedNode(null);
-    setIsTableExpanded(false);
   };
 
   const handleSelectNodeId = (nodeId) => {
@@ -412,75 +405,136 @@ export default function ObservabilityDashboard() {
               </button>
             </div>
 
-            {/* Live Traces Workspace: Full-Width Table by Default, Collapsible + Graph on Row Select */}
-            <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-              {/* Trace Table Panel */}
-              <div
-                className={`flex flex-col bg-white dark:bg-slate-950 transition-all duration-200 ${
-                  selectedTrace
-                    ? isTableExpanded
-                      ? 'h-[52%] min-h-[240px] border-b border-slate-200 dark:border-slate-800'
-                      : 'h-[21%] min-h-[148px] max-h-[205px] border-b border-slate-200 dark:border-slate-800'
-                    : 'flex-1 min-h-0'
-                }`}
-              >
-                {selectedTrace && (
-                  <div className="px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/60 flex items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-semibold text-slate-700 dark:text-slate-200">
-                        Live Traces ({traces.length})
-                      </span>
-                      <span className="hidden sm:inline-block text-[11px] font-mono text-emerald-700 dark:text-emerald-300 truncate">
-                        Selected: {selectedTrace.id}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
+            {/* Live Traces Workspace: Full-Width Table by Default; on Row Click -> 2-Col Summary Left + Graph Right */}
+            <div className="flex-1 flex min-h-0 overflow-hidden">
+              {!selectedTrace ? (
+                <div className="flex-1 flex flex-col min-w-0 bg-white dark:bg-slate-950">
+                  <TraceTable
+                    traces={traces}
+                    selectedTraceId={null}
+                    onSelectTrace={handleSelectTrace}
+                  />
+                </div>
+              ) : (
+                <>
+                  {/* Left 2-Column Summary (Header Elements | Row Elements) */}
+                  <div className="w-[300px] xl:w-[336px] flex-shrink-0 border-r border-slate-200 dark:border-slate-800 flex flex-col bg-white dark:bg-slate-950">
+                    <div className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex items-center justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => setIsTableExpanded((v) => !v)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                        onClick={handleCloseTraceDetail}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
                       >
-                        {isTableExpanded ? (
-                          <>
-                            <ChevronUp className="w-3.5 h-3.5" />
-                            <span>Collapse Table</span>
-                          </>
-                        ) : (
-                          <>
-                            <ChevronDown className="w-3.5 h-3.5" />
-                            <span>Expand Table</span>
-                          </>
-                        )}
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>All Traces</span>
                       </button>
+                      <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                        Selected Row
+                      </span>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="sticky top-0 bg-slate-100 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          <tr>
+                            <th className="py-2 pl-3 pr-2 font-semibold w-[38%]">Field</th>
+                            <th className="py-2 pl-2 pr-3 font-semibold">Value</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
+                          <tr>
+                            <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">Trace ID</td>
+                            <td className="py-2 pl-2 pr-3 font-mono text-[11px] text-slate-900 dark:text-slate-100 break-all">{selectedTrace.id}</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">Timestamp</td>
+                            <td className="py-2 pl-2 pr-3 font-mono text-[11px] text-slate-800 dark:text-slate-200">{selectedTrace.displayTime}</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">Query</td>
+                            <td className="py-2 pl-2 pr-3 text-slate-900 dark:text-slate-100 font-medium">{selectedTrace.rawQuery}</td>
+                          </tr>
+                          {selectedTrace.contextualizedQuery !== selectedTrace.rawQuery && (
+                            <tr>
+                              <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">Rewritten</td>
+                              <td className="py-2 pl-2 pr-3 text-emerald-700 dark:text-emerald-300">{selectedTrace.contextualizedQuery}</td>
+                            </tr>
+                          )}
+                          <tr>
+                            <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">Intent</td>
+                            <td className="py-2 pl-2 pr-3">
+                              <span
+                                className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                                  (INTENT_META[selectedTrace.intent] || INTENT_META.OUT_OF_SCOPE_GENERAL).badgeClass
+                                }`}
+                              >
+                                {selectedTrace.intent}
+                              </span>
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">Path</td>
+                            <td className="py-2 pl-2 pr-3 font-mono text-[11px] text-slate-800 dark:text-slate-200">{selectedTrace.pathType} ({selectedTrace.track})</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">Status</td>
+                            <td className="py-2 pl-2 pr-3 font-mono text-[11px] text-slate-800 dark:text-slate-200">{selectedTrace.status}</td>
+                          </tr>
+                          {selectedTrace.evalSummary && (
+                            <>
+                              <tr>
+                                <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">FCR</td>
+                                <td className="py-2 pl-2 pr-3">
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-semibold ${
+                                      selectedTrace.evalSummary.fcrStatus === 'PASS'
+                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                                        : 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
+                                    }`}
+                                  >
+                                    {selectedTrace.evalSummary.fcrStatus === 'PASS' ? 'FCR: PASS' : 'LEAK DETECTED'}
+                                  </span>
+                                </td>
+                              </tr>
+                              <tr>
+                                <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">Faithfulness</td>
+                                <td className="py-2 pl-2 pr-3 font-mono text-[11px] font-semibold text-slate-900 dark:text-slate-100">
+                                  {selectedTrace.evalSummary.faithfulness.toFixed(2)}
+                                </td>
+                              </tr>
+                            </>
+                          )}
+                          <tr>
+                            <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">Total</td>
+                            <td className="py-2 pl-2 pr-3 font-mono text-[11px] text-slate-900 dark:text-slate-100">{selectedTrace.totalMs}ms</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">Language</td>
+                            <td className="py-2 pl-2 pr-3 font-mono text-[11px] text-slate-800 dark:text-slate-200">{selectedTrace.languageTag}</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">Device ID</td>
+                            <td className="py-2 pl-2 pr-3 font-mono text-[11px] text-slate-700 dark:text-slate-300 break-all">{selectedTrace.deviceId}</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">Conv ID</td>
+                            <td className="py-2 pl-2 pr-3 font-mono text-[10px] text-slate-600 dark:text-slate-400 break-all">{selectedTrace.conversationId}</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2 pl-3 pr-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">Turn</td>
+                            <td className="py-2 pl-2 pr-3 font-mono text-[11px] text-slate-800 dark:text-slate-200">{selectedTrace.turnNumber} / {selectedTrace.maxTurns}</td>
+                          </tr>
+                        </tbody>
+                      </table>
                     </div>
                   </div>
-                )}
 
-                <TraceTable
-                  traces={traces}
-                  selectedTraceId={selectedTrace?.id}
-                  onSelectTrace={handleSelectTrace}
-                  isCompact={Boolean(selectedTrace && !isTableExpanded)}
-                />
-              </div>
-
-              {/* Detailed Trace View & Pipeline Execution Graph (hidden until a row is clicked) */}
-              {selectedTrace && (
-                <div className="flex-1 flex flex-col min-h-0 bg-slate-50 dark:bg-slate-950">
+                  {/* Right Remaining Space: Detailed Trace View & Pipeline Execution Graph */}
+                  <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-slate-50 dark:bg-slate-950">
                   {/* Selected Trace Header & Sub-tabs */}
                   <div className="px-4 pt-2.5 pb-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-start gap-3 min-w-0 flex-1">
-                        <button
-                          type="button"
-                          onClick={handleCloseTraceDetail}
-                          title="Back to full-width Live Traces table"
-                          className="mt-0.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors flex-shrink-0"
-                        >
-                          <ArrowLeft className="w-3.5 h-3.5" />
-                          <span>Back</span>
-                        </button>
-
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
@@ -601,6 +655,7 @@ export default function ObservabilityDashboard() {
                     )}
                   </div>
                 </div>
+                </>
               )}
             </div>
           </>
