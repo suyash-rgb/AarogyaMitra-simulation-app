@@ -17,6 +17,10 @@ import {
   Sun,
   Moon,
   ShieldCheck,
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  X,
 } from 'lucide-react';
 import { INTENT_CLASSES, INTENT_META } from '../../data/mockTraces';
 import { useTheme } from '../../context/ThemeContext';
@@ -85,6 +89,7 @@ export default function ObservabilityDashboard() {
   const [topology, setTopology] = useState({ zones: [], nodes: [], edges: [] });
   const [traces, setTraces] = useState([]);
   const [selectedTrace, setSelectedTrace] = useState(null);
+  const [isTableExpanded, setIsTableExpanded] = useState(false);
   const [activeTraceTab, setActiveTraceTab] = useState('graph'); // 'graph' | 'waterfall' | 'context'
   const [inspectedNode, setInspectedNode] = useState(null);
 
@@ -122,10 +127,24 @@ export default function ObservabilityDashboard() {
       setTraces(filtered);
       setSelectedTrace((prev) => {
         if (prev && filtered.some((t) => t.id === prev.id)) return prev;
-        return filtered[0] || null;
+        return null;
       });
     });
   }, [filters]);
+
+  const handleSelectTrace = (trace) => {
+    if (!selectedTrace) {
+      setIsTableExpanded(false);
+    }
+    setSelectedTrace(trace);
+    setInspectedNode(null);
+  };
+
+  const handleCloseTraceDetail = () => {
+    setSelectedTrace(null);
+    setInspectedNode(null);
+    setIsTableExpanded(false);
+  };
 
   const handleSelectNodeId = (nodeId) => {
     const found = topology.nodes.find((n) => n.id === nodeId);
@@ -393,28 +412,76 @@ export default function ObservabilityDashboard() {
               </button>
             </div>
 
-            {/* Split Workspace: 38% Trace Feed | 62% Deep Dive */}
-            <div className="flex-1 flex min-h-0 overflow-hidden">
-              {/* Left Pane (38%) */}
-              <div className="w-[38%] min-w-[360px] border-r border-slate-200 dark:border-slate-800 flex flex-col bg-white dark:bg-slate-950">
+            {/* Live Traces Workspace: Full-Width Table by Default, Collapsible + Graph on Row Select */}
+            <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              {/* Trace Table Panel */}
+              <div
+                className={`flex flex-col bg-white dark:bg-slate-950 transition-all duration-200 ${
+                  selectedTrace
+                    ? isTableExpanded
+                      ? 'h-[52%] min-h-[240px] border-b border-slate-200 dark:border-slate-800'
+                      : 'h-[21%] min-h-[148px] max-h-[205px] border-b border-slate-200 dark:border-slate-800'
+                    : 'flex-1 min-h-0'
+                }`}
+              >
+                {selectedTrace && (
+                  <div className="px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/60 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        Live Traces ({traces.length})
+                      </span>
+                      <span className="hidden sm:inline-block text-[11px] font-mono text-emerald-700 dark:text-emerald-300 truncate">
+                        Selected: {selectedTrace.id}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setIsTableExpanded((v) => !v)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                      >
+                        {isTableExpanded ? (
+                          <>
+                            <ChevronUp className="w-3.5 h-3.5" />
+                            <span>Collapse Table</span>
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown className="w-3.5 h-3.5" />
+                            <span>Expand Table</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <TraceTable
                   traces={traces}
                   selectedTraceId={selectedTrace?.id}
-                  onSelectTrace={(t) => {
-                    setSelectedTrace(t);
-                    setInspectedNode(null);
-                  }}
+                  onSelectTrace={handleSelectTrace}
+                  isCompact={Boolean(selectedTrace && !isTableExpanded)}
                 />
               </div>
 
-              {/* Right Pane (62%) */}
-              <div className="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-slate-950">
-                {selectedTrace ? (
-                  <>
-                    {/* Selected Trace Header & Sub-tabs */}
-                    <div className="px-4 pt-3 pb-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
+              {/* Detailed Trace View & Pipeline Execution Graph (hidden until a row is clicked) */}
+              {selectedTrace && (
+                <div className="flex-1 flex flex-col min-h-0 bg-slate-50 dark:bg-slate-950">
+                  {/* Selected Trace Header & Sub-tabs */}
+                  <div className="px-4 pt-2.5 pb-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={handleCloseTraceDetail}
+                          title="Back to full-width Live Traces table"
+                          className="mt-0.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors flex-shrink-0"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>Back</span>
+                        </button>
+
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
                               {selectedTrace.id}
@@ -466,68 +533,75 @@ export default function ObservabilityDashboard() {
                             )}
                           </div>
                         </div>
+                      </div>
 
+                      <div className="flex items-center gap-3 flex-shrink-0">
                         <div className="text-right font-mono text-[11px] text-slate-500 dark:text-slate-400">
                           <div>{selectedTrace.totalMs}ms • {selectedTrace.languageTag}</div>
                           <div className="text-[10px] text-slate-400 dark:text-slate-500">
                             {selectedTrace.deviceId} • Turn {selectedTrace.turnNumber}/{selectedTrace.maxTurns}
                           </div>
                         </div>
-                      </div>
-
-                      {/* Sub-tabs */}
-                      <div className="flex items-center gap-1 mt-3">
-                        {[
-                          { id: 'graph', label: 'Tab A — Pipeline Execution Graph' },
-                          { id: 'waterfall', label: 'Tab B — Timeline Waterfall' },
-                          { id: 'context', label: 'Tab C — Context & Thread' },
-                        ].map((tab) => (
-                          <button
-                            key={tab.id}
-                            onClick={() => setActiveTraceTab(tab.id)}
-                            className={`px-3 py-1.5 text-xs font-medium border-b-2 transition-colors ${
-                              activeTraceTab === tab.id
-                                ? 'border-emerald-500 dark:border-emerald-400 text-emerald-700 dark:text-emerald-300'
-                                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                            }`}
-                          >
-                            {tab.label}
-                          </button>
-                        ))}
+                        <button
+                          type="button"
+                          onClick={handleCloseTraceDetail}
+                          title="Close trace detail"
+                          aria-label="Close trace detail"
+                          className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
 
-                    {/* Sub-tab Viewport */}
-                    <div className="flex-1 min-h-0 relative overflow-hidden">
-                      {activeTraceTab === 'graph' && (
-                        <PipelineGraph
-                          zones={topology.zones}
-                          nodes={topology.nodes}
-                          edges={topology.edges}
-                          trace={selectedTrace}
-                          selectedNodeId={inspectedNode?.id}
-                          onSelectNode={(node) => setInspectedNode(node)}
-                          mode="trace"
-                        />
-                      )}
-                      {activeTraceTab === 'waterfall' && (
-                        <SpanWaterfall
-                          trace={selectedTrace}
-                          selectedNodeId={inspectedNode?.id}
-                          onSelectSpan={handleSelectNodeId}
-                        />
-                      )}
-                      {activeTraceTab === 'context' && (
-                        <ContextThreadView trace={selectedTrace} />
-                      )}
+                    {/* Sub-tabs */}
+                    <div className="flex items-center gap-1 mt-2 overflow-x-auto">
+                      {[
+                        { id: 'graph', label: 'Tab A — Pipeline Execution Graph' },
+                        { id: 'waterfall', label: 'Tab B — Timeline Waterfall' },
+                        { id: 'context', label: 'Tab C — Context & Thread' },
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          onClick={() => setActiveTraceTab(tab.id)}
+                          className={`px-3 py-1.5 text-xs font-medium border-b-2 whitespace-nowrap transition-colors ${
+                            activeTraceTab === tab.id
+                              ? 'border-emerald-500 dark:border-emerald-400 text-emerald-700 dark:text-emerald-300'
+                              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
                     </div>
-                  </>
-                ) : (
-                  <div className="flex-1 flex items-center justify-center text-xs text-slate-500">
-                    Select a trace from the left feed to inspect execution details.
                   </div>
-                )}
-              </div>
+
+                  {/* Sub-tab Viewport */}
+                  <div className="flex-1 min-h-0 relative overflow-hidden">
+                    {activeTraceTab === 'graph' && (
+                      <PipelineGraph
+                        zones={topology.zones}
+                        nodes={topology.nodes}
+                        edges={topology.edges}
+                        trace={selectedTrace}
+                        selectedNodeId={inspectedNode?.id}
+                        onSelectNode={(node) => setInspectedNode(node)}
+                        mode="trace"
+                      />
+                    )}
+                    {activeTraceTab === 'waterfall' && (
+                      <SpanWaterfall
+                        trace={selectedTrace}
+                        selectedNodeId={inspectedNode?.id}
+                        onSelectSpan={handleSelectNodeId}
+                      />
+                    )}
+                    {activeTraceTab === 'context' && (
+                      <ContextThreadView trace={selectedTrace} />
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </>
         )}

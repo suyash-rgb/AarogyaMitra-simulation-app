@@ -99,9 +99,17 @@ export default function PipelineGraph({
   useEffect(() => {
     const timer = setTimeout(fitToViewport, 30);
     window.addEventListener('resize', fitToViewport);
+    let observer = null;
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      observer = new ResizeObserver(() => {
+        fitToViewport();
+      });
+      observer.observe(containerRef.current);
+    }
     return () => {
       clearTimeout(timer);
       window.removeEventListener('resize', fitToViewport);
+      if (observer) observer.disconnect();
     };
   }, [fitToViewport, isMaximized]);
 

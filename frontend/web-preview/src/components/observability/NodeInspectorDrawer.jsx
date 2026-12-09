@@ -1,8 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Copy, Check, Cpu, Database, Sparkles, GitBranch } from 'lucide-react';
 
 export default function NodeInspectorDrawer({ node, trace, onClose }) {
   const [copiedKey, setCopiedKey] = useState(null);
+
+  useEffect(() => {
+    if (!node) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [node, onClose]);
 
   if (!node) return null;
 
@@ -16,43 +28,59 @@ export default function NodeInspectorDrawer({ node, trace, onClose }) {
   };
 
   return (
-    <div className="fixed inset-y-0 right-0 z-50 w-full max-w-xl bg-white dark:bg-slate-950 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col text-slate-900 dark:text-slate-100 animate-fadeIn">
-      {/* Drawer Header */}
-      <div className="px-5 py-4 bg-slate-50 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-500/30 font-mono text-[11px] text-emerald-800 dark:text-emerald-300">
-              {node.id}
-            </span>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">{node.label}</h3>
-          </div>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">{node.description}</p>
-          <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px] font-mono">
-            <span className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-              Tier: {node.tier}
-            </span>
-            {span && (
-              <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300">
-                Duration: {span.durationMs}ms (offset +{span.startMs}ms)
+    <div
+      onClick={onClose}
+      style={{ backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/25 dark:bg-slate-950/50 animate-backdropFade"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="node-inspector-title"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[700px] max-h-[85vh] bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-900 dark:text-slate-100 animate-modalIn"
+      >
+        {/* Modal Header */}
+        <div className="px-5 py-4 bg-slate-50 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 flex-shrink-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-500/30 font-mono text-[11px] text-emerald-800 dark:text-emerald-300">
+                {node.id}
               </span>
-            )}
-            {trace?.skippedNodes?.includes(node.id) && (
-              <span className="px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300">
-                SKIPPED IN TRACE
+              <h3 id="node-inspector-title" className="text-sm font-semibold text-slate-900 dark:text-white">
+                {node.label}
+              </h3>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">{node.description}</p>
+            <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px] font-mono">
+              <span className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                Tier: {node.tier}
               </span>
-            )}
+              {span && (
+                <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300">
+                  Duration: {span.durationMs}ms (offset +{span.startMs}ms)
+                </span>
+              )}
+              {trace?.skippedNodes?.includes(node.id) && (
+                <span className="px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                  SKIPPED IN TRACE
+                </span>
+              )}
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close node inspector"
+            title="Close (Esc)"
+            className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors flex-shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
-        <button
-          onClick={onClose}
-          className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
 
-      {/* Body */}
-      <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+        {/* Scrollable Modal Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
         {/* Laya 6-Class Probabilities */}
         {details.layaProbabilities && (
           <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 p-4 space-y-3">
@@ -198,6 +226,7 @@ export default function NodeInspectorDrawer({ node, trace, onClose }) {
             </pre>
           </div>
         </section>
+        </div>
       </div>
     </div>
   );
