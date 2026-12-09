@@ -3,13 +3,13 @@ import { fetchWithDeviceContext } from './apiClient';
 /**
  * Healthcare Schemes API Services
  */
-export const searchSchemesRAG = async (query, state) => {
+export const searchSchemesRAG = async (query, state, conversationId = null) => {
   return await fetchWithDeviceContext('/schemes/healthcare-schemes/rag/search', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ query, state }),
+    body: JSON.stringify({ query, state, conversation_id: conversationId }),
   });
 };
 
@@ -36,7 +36,7 @@ export const getNearbyFacilities = async (lat, lon, radius = 5000) => {
 /**
  * User Intent Router Service
  */
-export const classifyIntent = async (query, userContext = {}) => {
+export const classifyIntent = async (query, userContext = {}, conversationId = null) => {
   return await fetchWithDeviceContext('/router/classify', {
     method: 'POST',
     headers: {
@@ -45,8 +45,42 @@ export const classifyIntent = async (query, userContext = {}) => {
     body: JSON.stringify({
       query,
       user_context: userContext,
+      conversation_id: conversationId,
     }),
   });
+};
+
+/**
+ * General Medical LLM Query Service
+ */
+export const queryLLM = async (prompt, srcLang = null, targetIntent = null, conversationId = null) => {
+  return await fetchWithDeviceContext('/llm/query', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      prompt,
+      src_lang: srcLang,
+      target_intent: targetIntent,
+      max_tokens: 512,
+      temperature: 0.7,
+      conversation_id: conversationId,
+    }),
+  });
+};
+
+/**
+ * Conversation Context Reset Service
+ */
+export const resetConversationContext = async (conversationId) => {
+  if (!conversationId) return null;
+  return await fetchWithDeviceContext(
+    `/conversations/reset?conversation_id=${encodeURIComponent(conversationId)}`,
+    {
+      method: 'POST',
+    }
+  );
 };
 
 /**

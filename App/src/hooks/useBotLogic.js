@@ -5,7 +5,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAudioPlayer } from 'expo-audio';
 import { getSimulatedResponse, mockDoctors, mockHospitals } from '../constants/mockData';
 import { translations, getTranslation } from '../constants/translations';
-import { searchSchemesRAG, getHealthcareSchemes, getNearbyFacilities, getStates, classifyIntent } from '../services/apiService';
+import { searchSchemesRAG, getHealthcareSchemes, getNearbyFacilities, getStates, classifyIntent, queryLLM, resetConversationContext } from '../services/apiService';
+import { getOrCreateActiveConversationId, touchConversationActivity, rotateConversationId } from '../utils/userSession';
 
 export function useBotLogic({ chat, messages, setMessages, initialLanguage = 'en' }) {
   const player = useAudioPlayer(require('../../assets/notification.wav'));
@@ -114,6 +115,8 @@ export function useBotLogic({ chat, messages, setMessages, initialLanguage = 'en
 
   const simulateBotResponse = async (userText) => {
     setIsTyping(true);
+    const convId = await getOrCreateActiveConversationId();
+    await touchConversationActivity();
     const userLower = userText.toLowerCase();
 
     const is104Call = userLower.includes('104') || userLower.includes('helpline') || userLower.includes('call-back');
@@ -179,7 +182,7 @@ export function useBotLogic({ chat, messages, setMessages, initialLanguage = 'en
         state: userState || null
       };
 
-      const intentRes = await classifyIntent(userText, userContext);
+      const intentRes = await classifyIntent(userText, userContext, convId);
       setIsTyping(false);
 
       const { intent, response_data } = intentRes;
@@ -196,7 +199,7 @@ export function useBotLogic({ chat, messages, setMessages, initialLanguage = 'en
           schemeCarouselItems = schemes;
         } else {
           try {
-            const ragData = await searchSchemesRAG(userText, userState);
+            const ragData = await searchSchemesRAG(userText, userState, convId);
             botReply = (ragData?.answer && ragData.answer.trim()) 
               ? ragData.answer 
               : getTranslation(currentLanguage, 'schemesFound');
@@ -226,7 +229,14 @@ export function useBotLogic({ chat, messages, setMessages, initialLanguage = 'en
           getTranslation(currentLanguage, 'help')
         ];
       } else if (intent === 'GENERAL_MEDICAL_QA') {
-        botReply = getSimulatedResponse(userText, chat.name);
+        try {
+          const llmRes = await queryLLM(userText, currentLanguage, intent, convId);
+          const llmText = llmRes?.response || llmRes?.answer || llmRes?.message || llmRes?.text || '';
+          botReply = llmText.trim() || (response_data?.message && response_data.message.trim()) || getSimulatedResponse(userText, chat.name);
+        } catch (llmErr) {
+          console.error("LLM Query Error:", llmErr);
+          botReply = (response_data?.message && response_data.message.trim()) || getSimulatedResponse(userText, chat.name);
+        }
       } else {
         botReply = (response_data?.message && response_data.message.trim()) || getSimulatedResponse(userText, chat.name);
       }
@@ -487,6 +497,44 @@ export function useBotLogic({ chat, messages, setMessages, initialLanguage = 'en
     fetchSchemes(stateName);
   };
 
+  const startNewChat = async () => {
+    setIsTyping(false);
+    try {
+      const currentConvId = await getOrCreateActiveConversationId();
+      if (currentConvId) {
+        await resetConversationContext(currentConvId);
+      }
+    } catch (err) {
+      console.warn("Conversation reset skipped (offline or unavailable):", err);
+    }
+
+    await rotateConversationId();
+
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setMessages([
+      {
+        id: 'msg-0',
+        text: getTranslation(currentLanguage, 'initMsg'),
+        sender: 'other',
+        time: nowTime
+      },
+      {
+        id: 'msg-1',
+        text: getTranslation(currentLanguage, 'welcome'),
+        sender: 'other',
+        time: nowTime,
+        buttons: [
+          getTranslation(currentLanguage, 'knowSchemes'),
+          getTranslation(currentLanguage, 'locate'),
+          getTranslation(currentLanguage, 'lang'),
+          getTranslation(currentLanguage, 'book'),
+          getTranslation(currentLanguage, 'doctor'),
+          getTranslation(currentLanguage, 'help')
+        ]
+      }
+    ]);
+  };
+
   return {
     isTyping,
     currentLanguage,
@@ -498,6 +546,7 @@ export function useBotLogic({ chat, messages, setMessages, initialLanguage = 'en
     userState,
     availableStates,
     simulateBotResponse,
+    startNewChat,
     handleBookDoctor,
     handleSelectLanguage,
     handleQuickReplyButtonPress,

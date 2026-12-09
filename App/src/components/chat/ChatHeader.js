@@ -1,10 +1,10 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, Image } from 'react-native';
-import { ArrowLeft, BadgeCheck, MoreVertical } from 'lucide-react-native';
+import { ArrowLeft, BadgeCheck, MoreVertical, RotateCcw } from 'lucide-react-native';
 import { useStyles } from '../../constants/styles';
 import { useTheme } from '../../context/ThemeContext';
 
-export const ChatHeader = ({ chat, goBack, openProfile }) => {
+export const ChatHeader = ({ chat, goBack, openProfile, onNewChat }) => {
   const styles = useStyles();
   const { colors } = useTheme();
   return (
@@ -33,6 +33,16 @@ export const ChatHeader = ({ chat, goBack, openProfile }) => {
         </View>
       </TouchableOpacity>
       <View style={styles.headerRight}>
+        {chat.id === 'ai-bot' && onNewChat && (
+          <TouchableOpacity
+            style={styles.iconButton}
+            onPress={onNewChat}
+            accessibilityLabel="New Chat"
+            testID="new-chat-button"
+          >
+            <RotateCcw size={20} color={colors.textInverse} />
+          </TouchableOpacity>
+        )}
         <TouchableOpacity style={styles.iconButton}>
           <MoreVertical size={22} color={colors.textInverse} />
         </TouchableOpacity>

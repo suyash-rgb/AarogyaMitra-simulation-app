@@ -62,6 +62,7 @@ export default function ChatScreen({ chat, allChats = [], goBack, openProfile, o
     userState,
     availableStates,
     simulateBotResponse,
+    startNewChat,
     handleBookDoctor,
     handleSelectLanguage,
     handleQuickReplyButtonPress,
@@ -98,7 +99,7 @@ export default function ChatScreen({ chat, allChats = [], goBack, openProfile, o
       style={styles.keyboardView}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ChatHeader chat={chat} goBack={goBack} openProfile={openProfile} />
+      <ChatHeader chat={chat} goBack={goBack} openProfile={openProfile} onNewChat={startNewChat} />
 
       <View style={styles.chatAreaWrapper}>
         <View style={styles.chatBackground} />
