@@ -611,9 +611,9 @@ export default function ObservabilityDashboard() {
                     {/* Sub-tabs */}
                     <div className="flex items-center gap-1 mt-2 overflow-x-auto">
                       {[
-                        { id: 'graph', label: 'Tab A — Pipeline Execution Graph' },
-                        { id: 'waterfall', label: 'Tab B — Timeline Waterfall' },
-                        { id: 'context', label: 'Tab C — Context & Thread' },
+                        { id: 'graph', label: 'Pipeline Execution' },
+                        { id: 'waterfall', label: 'Timeline Waterfall' },
+                        { id: 'context', label: 'Context & Thread' },
                       ].map((tab) => (
                         <button
                           key={tab.id}
