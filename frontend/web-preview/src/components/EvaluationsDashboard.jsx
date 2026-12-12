@@ -21,6 +21,14 @@ import {
   runMockGoldenSuite,
   scoreCustomMockOutput,
 } from '../services/mockEvalAdapter';
+import {
+  getEvaluationSummary,
+  getEvaluationRuns,
+  getGoldenCases,
+  runEvaluationSuite,
+  getEvaluationSuiteHistory,
+} from '../services/observabilityApi';
+import { INITIAL_EVAL_KPIS } from '../data/mockEvaluations';
 
 const EVAL_INTENT_OPTIONS = [
   'ALL',
@@ -36,7 +44,114 @@ function getScoreColor(val) {
   return 'text-rose-700 dark:text-rose-300';
 }
 
-export default function EvaluationsDashboard() {
+function pick(source, ...keys) {
+  for (const key of keys) {
+    if (source?.[key] !== undefined && source[key] !== null) return source[key];
+  }
+  return undefined;
+}
+
+function normalizePercent(value, fallback) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? (numeric >= 0 && numeric <= 1 ? numeric * 100 : numeric) : fallback;
+}
+
+function normalizeRun(run, index) {
+  const query = pick(run, 'query', 'user_query', 'input', 'prompt') || '';
+  const artifacts = pick(run, 'flaggedArtifacts', 'flagged_artifacts', 'artifacts', []);
+  const faithfulness = Number(pick(run, 'faithfulness', 'rag_faithfulness', 'faithfulness_score') ?? 0);
+  const relevancy = Number(pick(run, 'relevancy', 'answer_relevancy', 'relevancy_score') ?? 0);
+  return {
+    ...run,
+    id: pick(run, 'id', 'run_id', 'trace_id') || `eval-${index + 1}`,
+    timestamp: String(pick(run, 'timestamp', 'created_at', 'evaluated_at') || ''),
+    intent: pick(run, 'intent', 'predicted_intent') || 'OUT_OF_SCOPE_GENERAL',
+    query,
+    querySnippet: pick(run, 'querySnippet', 'query_snippet') || query,
+    words: Number(pick(run, 'words', 'word_count', 'response_word_count') ?? 0),
+    wordLimit: Number(pick(run, 'wordLimit', 'word_limit', 'word_count_limit') ?? 160),
+    fcrStatus: String(pick(run, 'fcrStatus', 'fcr_status', 'fcr_result') || 'N/A').toUpperCase(),
+    fcrReason: pick(run, 'fcrReason', 'fcr_reason', 'reason') || 'No evaluation reason provided.',
+    safetyStatus: pick(run, 'safetyStatus', 'safety_status') || 'N/A',
+    safetyLabel: pick(run, 'safetyLabel', 'safety_label', 'safety_result') || 'Not reported',
+    faithfulness: faithfulness <= 1 ? faithfulness : faithfulness / 100,
+    relevancy: relevancy <= 1 ? relevancy : relevancy / 100,
+    flaggedArtifacts: Array.isArray(artifacts) ? artifacts : [],
+    unsupportedClaims: pick(run, 'unsupportedClaims', 'unsupported_claims') || [],
+    responseSnippet: pick(run, 'responseSnippet', 'response_snippet', 'response', 'output') || '',
+  };
+}
+
+function normalizeSuite(item, index) {
+  const score = (value) => {
+    const numeric = Number(value ?? 0);
+    return numeric >= 0 && numeric <= 1 ? numeric * 100 : numeric;
+  };
+  return {
+    ...item,
+    id: pick(item, 'id', 'run_id', 'suite_run_id') || `suite-${index + 1}`,
+    timestamp: String(pick(item, 'timestamp', 'created_at', 'started_at') || ''),
+    label: pick(item, 'label', 'suite_name', 'name') || 'Golden suite',
+    mode: pick(item, 'mode', 'runner_mode') || 'Dry Run (Fast)',
+    fcr: score(pick(item, 'fcr', 'fcr_rate', 'fcr_score')),
+    wordBudget: score(pick(item, 'wordBudget', 'word_budget', 'word_budget_adherence')),
+    redFlagOtc: score(pick(item, 'redFlagOtc', 'red_flag_escalation_rate', 'otc_safety_score')),
+    faithfulness: Number(pick(item, 'faithfulness', 'rag_faithfulness') ?? 0),
+    mrr: Number(pick(item, 'mrr', 'context_precision_mrr') ?? 0),
+    leaks: Number(pick(item, 'leaks', 'artifact_leaks_count') ?? 0),
+    tag: item.tag || '',
+  };
+}
+
+function normalizeGoldenCase(item, index) {
+  return {
+    ...item,
+    id: pick(item, 'id', 'case_id', 'golden_case_id') || `golden-${index + 1}`,
+    intent: pick(item, 'intent', 'expected_intent') || 'OUT_OF_SCOPE_GENERAL',
+    query: pick(item, 'query', 'user_query', 'input') || '',
+    wordLimit: Number(pick(item, 'wordLimit', 'word_limit', 'max_words') ?? 160),
+    requiredChecks: Array.isArray(pick(item, 'requiredChecks', 'required_checks', 'checks'))
+      ? pick(item, 'requiredChecks', 'required_checks', 'checks')
+      : [],
+    forbiddenArtifacts: Array.isArray(pick(item, 'forbiddenArtifacts', 'forbidden_artifacts'))
+      ? pick(item, 'forbiddenArtifacts', 'forbidden_artifacts')
+      : [],
+  };
+}
+
+function normalizeSummary(summary) {
+  const metrics = summary?.metrics || summary?.summary || summary || {};
+  const training = pick(metrics, 'trainingValidation', 'training_validation', 'training_metrics') || {};
+  const fcr = pick(metrics, 'fcrRate', 'fcr_rate', 'fcr', 'first_contact_resolution');
+  const faithfulness = Number(pick(metrics, 'faithfulness', 'rag_faithfulness', 'rag_faithfulness_score') ?? INITIAL_EVAL_KPIS.faithfulness);
+  const mrr = Number(pick(metrics, 'contextPrecisionMrr', 'context_precision_mrr', 'mrr') ?? INITIAL_EVAL_KPIS.contextPrecisionMrr);
+  const relevancy = Number(pick(metrics, 'answerRelevancy', 'answer_relevancy', 'rag_relevancy') ?? INITIAL_EVAL_KPIS.answerRelevancy);
+  return {
+    ...INITIAL_EVAL_KPIS,
+    ...metrics,
+    fcrRate: normalizePercent(fcr ?? pick(metrics, 'fcr_rate_pct'), INITIAL_EVAL_KPIS.fcrRate),
+    fcrBaseline: normalizePercent(pick(metrics, 'fcrBaseline', 'fcr_baseline'), INITIAL_EVAL_KPIS.fcrBaseline),
+    fcrTarget: normalizePercent(pick(metrics, 'fcrTarget', 'fcr_target'), INITIAL_EVAL_KPIS.fcrTarget),
+    wordBudgetAdherence: normalizePercent(pick(metrics, 'wordBudgetAdherence', 'word_budget_adherence', 'word_count_budget_adherence', 'word_budget_adherence_pct'), INITIAL_EVAL_KPIS.wordBudgetAdherence),
+    redFlagEscalationRate: normalizePercent(pick(metrics, 'redFlagEscalationRate', 'red_flag_escalation_rate', 'red_flag_escalation_rate_pct'), INITIAL_EVAL_KPIS.redFlagEscalationRate),
+    otcSafetyScore: normalizePercent(pick(metrics, 'otcSafetyScore', 'otc_safety_score', 'otc_drug_safety_score', 'otc_drug_safety_score_pct'), INITIAL_EVAL_KPIS.otcSafetyScore),
+    artifactLeaksCount: Number(pick(metrics, 'artifactLeaksCount', 'artifact_leaks_count') ?? INITIAL_EVAL_KPIS.artifactLeaksCount),
+    artifactLeakExamples: pick(metrics, 'artifactLeakExamples', 'artifact_leak_examples') || INITIAL_EVAL_KPIS.artifactLeakExamples,
+    faithfulness: faithfulness > 1 ? faithfulness / 100 : faithfulness,
+    contextPrecisionMrr: mrr > 1 ? mrr / 100 : mrr,
+    contextRecallProxy: Number(pick(metrics, 'contextRecallProxy', 'context_recall_proxy', 'recall_proxy') ?? INITIAL_EVAL_KPIS.contextRecallProxy),
+    answerRelevancy: relevancy > 1 ? relevancy / 100 : relevancy,
+    trainingValidation: {
+      ...INITIAL_EVAL_KPIS.trainingValidation,
+      perplexity: pick(training, 'perplexity') ?? INITIAL_EVAL_KPIS.trainingValidation.perplexity,
+      validationLoss: pick(training, 'validationLoss', 'validation_loss', 'val_loss') ?? INITIAL_EVAL_KPIS.trainingValidation.validationLoss,
+      layaBaseline: pick(training, 'layaBaseline', 'laya_baseline', 'model') || INITIAL_EVAL_KPIS.trainingValidation.layaBaseline,
+      layaF1: pick(training, 'layaF1', 'laya_f1', 'f1_score') || INITIAL_EVAL_KPIS.trainingValidation.layaF1,
+    },
+  };
+}
+
+export default function EvaluationsDashboard({ demoMode = false }) {
   const [kpis, setKpis] = useState(null);
   const [runs, setRuns] = useState([]);
   const [suiteHistory, setSuiteHistory] = useState([]);
@@ -56,25 +171,100 @@ export default function EvaluationsDashboard() {
     'Sip warm salt water and stay hydrated. Visit a doctor if fever crosses 102F or lasts >48 hours.'
   );
   const [playgroundResult, setPlaygroundResult] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [sourceLabel, setSourceLabel] = useState('');
 
   useEffect(() => {
-    getEvaluationOverview().then((data) => {
-      setKpis(data.kpis);
-      setRuns(data.runs);
-      setSuiteHistory(data.suiteHistory);
-      setGoldenCases(data.goldenCases);
+    let active = true;
+    const load = async () => {
+      setIsLoading(true);
+      setLoadError('');
+      if (demoMode) {
+        const data = await getEvaluationOverview();
+        if (!active) return;
+        setKpis(data.kpis);
+        setRuns(data.runs);
+        setSuiteHistory(data.suiteHistory);
+        setGoldenCases(data.goldenCases);
+        setSourceLabel('Demo evaluation fixtures');
+        setIsLoading(false);
+        return;
+      }
+
+      const results = await Promise.allSettled([
+        getEvaluationSummary(),
+        getEvaluationRuns(intentFilter),
+        getGoldenCases(),
+        getEvaluationSuiteHistory(),
+      ]);
+      if (!active) return;
+      const demo = await getEvaluationOverview();
+      const fallback = [];
+      const summaryValue = results[0].status === 'fulfilled' ? results[0].value : null;
+      const runValue = results[1].status === 'fulfilled' ? results[1].value : null;
+      const caseValue = results[2].status === 'fulfilled' ? results[2].value : null;
+      const historyValue = results[3].status === 'fulfilled' ? results[3].value : null;
+      const liveRuns = Array.isArray(runValue) ? runValue : runValue?.runs || runValue?.items || [];
+      const liveCases = Array.isArray(caseValue) ? caseValue : caseValue?.golden_cases || caseValue?.cases || caseValue?.items || [];
+      const liveHistory = Array.isArray(historyValue) ? historyValue : historyValue?.suite_history || historyValue?.history || historyValue?.runs || [];
+
+      if (summaryValue && Object.keys(summaryValue).length) setKpis(normalizeSummary(summaryValue));
+      else {
+        setKpis(demo.kpis);
+        fallback.push('summary');
+      }
+      if (liveRuns.length) setRuns(liveRuns.map(normalizeRun));
+      else {
+        setRuns(demo.runs);
+        fallback.push('evaluated runs');
+      }
+      if (liveCases.length) setGoldenCases(liveCases.map(normalizeGoldenCase));
+      else {
+        setGoldenCases(demo.goldenCases);
+        fallback.push('golden cases');
+      }
+      if (liveHistory.length) setSuiteHistory(liveHistory.map(normalizeSuite));
+      else {
+        setSuiteHistory(demo.suiteHistory);
+        fallback.push('suite history');
+      }
+      setSourceLabel(fallback.length ? `Demo fallback: ${fallback.join(', ')}` : 'Live evaluation API');
+      if (results.some((result) => result.status === 'rejected')) {
+        setLoadError('One or more evaluation endpoints are unavailable; demo fixtures are shown for missing data.');
+      }
+      setIsLoading(false);
+    };
+
+    load().catch((error) => {
+      if (!active) return;
+      setLoadError(`Unable to load evaluation metrics: ${error.message}`);
+      setIsLoading(false);
     });
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [demoMode, intentFilter]);
 
   const handleRunGoldenSuite = async () => {
     setIsRunningSuite(true);
     try {
-      const { newSuiteRun, updatedKpis } = await runMockGoldenSuite({
-        mode: runnerMode,
-        intentFilter,
-      });
-      setSuiteHistory((prev) => [newSuiteRun, ...prev]);
-      setKpis(updatedKpis);
+      if (demoMode) {
+        const { newSuiteRun, updatedKpis } = await runMockGoldenSuite({
+          mode: runnerMode,
+          intentFilter,
+        });
+        setSuiteHistory((prev) => [newSuiteRun, ...prev]);
+        setKpis(updatedKpis);
+      } else {
+        const result = await runEvaluationSuite(runnerMode === 'Live Qwen + RAG');
+        const suiteResult = result || {};
+        const newRun = normalizeSuite(suiteResult.suite_run || suiteResult.run || suiteResult);
+        setSuiteHistory((previous) => [newRun, ...previous]);
+        if (suiteResult.summary || suiteResult.metrics) setKpis(normalizeSummary(suiteResult.summary || suiteResult.metrics));
+      }
+    } catch (error) {
+      setLoadError(`Unable to run the evaluation suite: ${error.message}`);
     } finally {
       setIsRunningSuite(false);
     }
@@ -87,7 +277,9 @@ export default function EvaluationsDashboard() {
   const filteredRuns =
     intentFilter === 'ALL' ? runs : runs.filter((r) => r.intent === intentFilter);
 
-  if (!kpis) return null;
+  if (!kpis) {
+    return <div className="p-6 text-sm text-slate-500">{isLoading ? 'Loading evaluation metrics…' : loadError || 'No evaluation data available.'}</div>;
+  }
 
   return (
     <div className="flex-1 flex flex-col min-w-0 overflow-y-auto bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
@@ -102,7 +294,7 @@ export default function EvaluationsDashboard() {
               Behavioral Guardrails &amp; RAG Evaluation
             </h1>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Mock offline golden benchmark, artifact leak detection &amp; groundedness telemetry
+              {demoMode ? 'Demo fixtures' : 'Live backend'} • Golden benchmark, artifact leak detection &amp; groundedness telemetry
             </p>
           </div>
         </div>
@@ -158,6 +350,10 @@ export default function EvaluationsDashboard() {
       </header>
 
       <div className="p-5 space-y-5">
+        <div className="flex items-center justify-between gap-3 text-[11px]">
+          <span className="text-slate-500" role="status">{sourceLabel}{isLoading ? ' • Refreshing…' : ''}</span>
+          {loadError && <span className="text-rose-600 dark:text-rose-400" role="alert">{loadError}</span>}
+        </div>
         {/* SECTION B: Split KPI Cards (2 Columns) */}
         <section className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           {/* Left Group: Fine-Tuning Behavioral & Safety Metrics */}

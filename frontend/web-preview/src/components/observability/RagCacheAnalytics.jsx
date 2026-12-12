@@ -13,7 +13,13 @@ export default function RagCacheAnalytics({ analytics }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isCacheMaximized]);
 
-  if (!analytics) return null;
+  if (!analytics) {
+    return (
+      <div className="flex-1 flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-xs text-slate-500">
+        Loading RAG and cache analytics…
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950 p-5 space-y-6 text-slate-900 dark:text-slate-100">
@@ -92,6 +98,17 @@ export default function RagCacheAnalytics({ analytics }) {
           </h2>
         </div>
 
+        {analytics.postgres_counts && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {Object.entries(analytics.postgres_counts).map(([name, count]) => (
+              <div key={name} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-3">
+                <div className="text-[10px] uppercase tracking-wider text-slate-500">{name.replace(/_/g, ' ')}</div>
+                <div className="mt-1 font-mono text-lg font-bold text-slate-900 dark:text-white">{Number(count).toLocaleString()}</div>
+              </div>
+            ))}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {analytics.collections.map((col) => (
             <div
@@ -102,6 +119,7 @@ export default function RagCacheAnalytics({ analytics }) {
                 <div className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300">{col.name}</div>
                 <div className="text-xs text-slate-700 dark:text-slate-300">{col.backend}</div>
                 <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">{col.vectors}</div>
+                {col.status && <div className="font-mono text-[10px] text-emerald-700 dark:text-emerald-300">{col.status}</div>}
               </div>
               <div className="text-right font-mono text-[11px] space-y-1 flex-shrink-0">
                 {col.avgVectorScore !== null && (
@@ -128,29 +146,38 @@ export default function RagCacheAnalytics({ analytics }) {
           <table className="w-full text-left border-collapse text-xs">
             <thead className="border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-mono">
               <tr>
-                <th className="py-2 pr-3">Query</th>
-                <th className="py-2 px-2">Collection</th>
+                <th className="py-2 pr-3">Query / timestamp</th>
+                <th className="py-2 px-2">Collection / trace</th>
                 <th className="py-2 px-2 text-right">Vector</th>
                 <th className="py-2 px-2 text-right">BM25 Hits</th>
                 <th className="py-2 px-2 text-right">RRF Score</th>
                 <th className="py-2 pl-3">PG Fields Injected</th>
+                <th className="py-2 pl-3 text-right">Duration</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70">
               {analytics.recentRrfSamples.map((row, idx) => (
                 <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                  <td className="py-2.5 pr-3 text-slate-900 dark:text-slate-100 font-medium">{row.query}</td>
-                  <td className="py-2.5 px-2 font-mono text-[11px] text-sky-700 dark:text-sky-300">{row.collection}</td>
+                  <td className="py-2.5 pr-3 text-slate-900 dark:text-slate-100 font-medium">
+                    {row.query}
+                    {row.timestamp && <div className="mt-0.5 font-mono text-[10px] text-slate-500">{row.timestamp}</div>}
+                    {row.top_scheme && <div className="mt-0.5 text-[10px] text-emerald-700 dark:text-emerald-300">{row.top_scheme}</div>}
+                  </td>
+                  <td className="py-2.5 px-2 font-mono text-[11px] text-sky-700 dark:text-sky-300">
+                    {row.collection}
+                    {row.trace_id && <div className="mt-0.5 text-[10px] text-slate-500">{row.trace_id}</div>}
+                  </td>
                   <td className="py-2.5 px-2 text-right font-mono text-cyan-700 dark:text-cyan-300">
-                    {row.vector ?? '—'}
+                    {row.vector ?? row.vector_score ?? '—'}
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono text-slate-700 dark:text-slate-300">
                     {row.bm25Hits ?? '—'}
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono text-emerald-700 dark:text-emerald-300">
-                    {row.rrf ?? '—'}
+                    {row.rrf ?? row.rrf_score ?? '—'}
                   </td>
-                  <td className="py-2.5 pl-3 font-mono text-[11px] text-amber-700 dark:text-amber-300">{row.pgFields}</td>
+                  <td className="py-2.5 pl-3 font-mono text-[11px] text-amber-700 dark:text-amber-300">{row.pgFields ?? row.pg_fields_injected}</td>
+                  <td className="py-2.5 pl-3 text-right font-mono text-[11px] text-slate-700 dark:text-slate-300">{row.durationMs ?? row.duration_ms ?? '—'}{row.durationMs || row.duration_ms ? 'ms' : ''}</td>
                 </tr>
               ))}
             </tbody>

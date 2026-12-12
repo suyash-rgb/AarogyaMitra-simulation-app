@@ -4,7 +4,13 @@ import { Cpu, FileCode2, Copy, Check, Thermometer } from 'lucide-react';
 export default function PromptModelRegistry({ registry }) {
   const [copiedId, setCopiedId] = useState(null);
 
-  if (!registry) return null;
+  if (!registry) {
+    return (
+      <div className="flex-1 flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-xs text-slate-500">
+        Loading model and prompt registry…
+      </div>
+    );
+  }
 
   const handleCopy = (id, text) => {
     navigator.clipboard?.writeText(text);
@@ -14,6 +20,20 @@ export default function PromptModelRegistry({ registry }) {
 
   return (
     <div className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950 p-5 space-y-6 text-slate-900 dark:text-slate-100">
+      {(registry.processRamMb || Object.keys(registry.contextConfig || {}).length > 0) && (
+        <section className="flex flex-wrap gap-2 text-[11px] font-mono">
+          {registry.processRamMb && (
+            <span className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              Process RAM: {registry.processRamMb} MB
+            </span>
+          )}
+          {Object.entries(registry.contextConfig || {}).map(([key, value]) => (
+            <span key={key} className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              {key}: {value}
+            </span>
+          ))}
+        </section>
+      )}
       {/* Model Runtime Fleet */}
       <section className="space-y-3">
         <div>
@@ -29,20 +49,20 @@ export default function PromptModelRegistry({ registry }) {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           {registry.models.map((m) => (
             <div
-              key={m.name}
+              key={m.id || m.name}
               className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 flex flex-col justify-between gap-3"
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
-                  <h3 className="text-xs font-semibold text-slate-900 dark:text-white">{m.name}</h3>
+                  <h3 className="text-xs font-semibold text-slate-900 dark:text-white">{m.name || m.id}</h3>
                   <span
                     className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold border ${
-                      m.status === 'LOADED'
+                      ['LOADED', 'READY', 'ACTIVE', 'RUNNING'].includes(String(m.status).toUpperCase())
                         ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
                         : 'bg-violet-100 text-violet-800 border-violet-300 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30'
                     }`}
                   >
-                    {m.status === 'LOADED' ? 'LOADED' : 'PARTIAL / R&D'}
+                    {m.status || 'UNKNOWN'}
                   </span>
                 </div>
                 <div className="mt-1 font-mono text-[11px] text-sky-700 dark:text-sky-300 truncate" title={m.artifact}>
@@ -51,7 +71,7 @@ export default function PromptModelRegistry({ registry }) {
                 <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{m.runtime}</div>
               </div>
 
-              <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 grid grid-cols-3 gap-2 font-mono text-[10px]">
+              <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[10px]">
                 <div>
                   <div className="text-slate-500">Quant</div>
                   <div className="text-slate-800 dark:text-slate-200">{m.quantization}</div>
@@ -61,13 +81,18 @@ export default function PromptModelRegistry({ registry }) {
                   <div className="text-emerald-700 dark:text-emerald-300">{m.avgLatencyMs}ms</div>
                 </div>
                 <div>
+                  <div className="text-slate-500">Avg TTFT</div>
+                  <div className="text-emerald-700 dark:text-emerald-300">{m.avgTtftMs ?? m.avg_ttft_ms ?? '—'}{m.avgTtftMs || m.avg_ttft_ms ? 'ms' : ''}</div>
+                </div>
+                <div>
                   <div className="text-slate-500">RAM</div>
-                  <div className="text-slate-800 dark:text-slate-200">{m.memoryMb} MB</div>
+                  <div className="text-slate-800 dark:text-slate-200">                  {m.memoryMb ?? '—'} MB</div>
                 </div>
               </div>
               <div className="text-[11px] font-mono text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-950 px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-800/80">
-                {m.throughput}
+                {m.throughput || (m.tokens_per_sec ? `${m.tokens_per_sec} tok/s` : '—')}
               </div>
+              {m.notes && <p className="text-[11px] text-slate-500 dark:text-slate-400">{m.notes}</p>}
             </div>
           ))}
         </div>

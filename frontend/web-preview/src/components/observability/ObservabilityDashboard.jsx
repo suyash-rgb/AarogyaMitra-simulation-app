@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
@@ -19,18 +19,32 @@ import {
   ShieldCheck,
   ArrowLeft,
   X,
+  RefreshCw,
 } from 'lucide-react';
 import { INTENT_CLASSES, INTENT_META } from '../../data/mockTraces';
 import { useTheme } from '../../context/ThemeContext';
 import {
   getKpiSummary,
   listTraces,
+  getTraceById,
   getPipelineTopology,
   listSessions,
+  getContextPreview,
   resetSessionWindow,
   getPromptAndModelRegistry,
   getRagAndCacheAnalytics,
 } from '../../services/mockTelemetryAdapter';
+import {
+  getObservabilityOverview,
+  getTraces,
+  getTraceDetail,
+  getPipelineMetrics,
+  getActiveSessions,
+  getSessionContextPreview,
+  resetActiveSession,
+  getModelRegistry,
+  getRagCacheAnalytics as getLiveRagCacheAnalytics,
+} from '../../services/observabilityApi';
 import TraceTable from './TraceTable';
 import PipelineGraph from './PipelineGraph';
 import SpanWaterfall from './SpanWaterfall';
@@ -81,12 +95,18 @@ export default function ObservabilityDashboard() {
   const { resolvedTheme, setTheme } = useTheme();
   const [activeNav, setActiveNav] = useState('traces');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [sourceNotice, setSourceNotice] = useState('');
+  const [traceError, setTraceError] = useState('');
 
-  // Data state via telemetry adapter
   const [kpi, setKpi] = useState(null);
   const [topology, setTopology] = useState({ zones: [], nodes: [], edges: [] });
   const [traces, setTraces] = useState([]);
   const [selectedTrace, setSelectedTrace] = useState(null);
+  const [traceDetailLoading, setTraceDetailLoading] = useState(false);
   const [activeTraceTab, setActiveTraceTab] = useState('graph'); // 'graph' | 'waterfall' | 'context'
   const [inspectedNode, setInspectedNode] = useState(null);
 
@@ -103,35 +123,186 @@ export default function ObservabilityDashboard() {
     languageTag: 'ALL',
   });
 
-  useEffect(() => {
-    Promise.all([
-      getKpiSummary(),
-      getPipelineTopology(),
-      listSessions(),
-      getPromptAndModelRegistry(),
-      getRagAndCacheAnalytics(),
-    ]).then(([kpiRes, topoRes, sessRes, regRes, ragRes]) => {
-      setKpi(kpiRes);
-      setTopology(topoRes);
-      setSessions(sessRes);
-      setRegistry(regRes);
-      setRagAnalytics(ragRes);
-    });
-  }, []);
+  const refreshDashboard = useCallback(() => setRefreshTick((value) => value + 1), []);
 
   useEffect(() => {
-    listTraces(filters).then((filtered) => {
-      setTraces(filtered);
-      setSelectedTrace((prev) => {
-        if (prev && filtered.some((t) => t.id === prev.id)) return prev;
-        return null;
-      });
-    });
-  }, [filters]);
+    let active = true;
+    setIsLoading(true);
+    const load = async () => {
+      if (demoMode) {
+        const [kpiRes, topoRes, sessRes, regRes, ragRes] = await Promise.all([
+          getKpiSummary(),
+          getPipelineTopology(),
+          listSessions(),
+          getPromptAndModelRegistry(),
+          getRagAndCacheAnalytics(),
+        ]);
+        if (!active) return;
+        setKpi(kpiRes);
+        setTopology(topoRes);
+        setSessions(sessRes);
+        setRegistry(regRes);
+        setRagAnalytics(ragRes);
+        setSourceNotice('Demo data is active.');
+        setIsLoading(false);
+        return;
+      }
 
-  const handleSelectTrace = (trace) => {
-    setSelectedTrace(trace);
+      const [overviewResult, topologyResult, sessionsResult, registryResult, ragResult] = await Promise.allSettled([
+        getObservabilityOverview(),
+        getPipelineTopology(),
+        getActiveSessions(),
+        getModelRegistry(),
+        getLiveRagCacheAnalytics(),
+      ]);
+      if (!active) return;
+      const usingFallback = [];
+      const [mockKpi, mockTopology, mockSessions, mockRegistry, mockRag] = await Promise.all([
+        getKpiSummary(),
+        getPipelineTopology(),
+        listSessions(),
+        getPromptAndModelRegistry(),
+        getRagAndCacheAnalytics(),
+      ]);
+      if (!active) return;
+
+      if (overviewResult.status === 'fulfilled') {
+        const overview = overviewResult.value || {};
+        const cacheValue = overview.cache || {};
+        const cacheRows = Array.isArray(cacheValue)
+          ? cacheValue
+          : Object.entries(cacheValue).map(([name, value]) => ({ name, ...value }));
+        const cacheBreakdown = cacheRows.map((item) => {
+          const hitRate = Number(item.hit_percentage ?? item.hit_rate ?? item.hit_percent ?? item.hit_pct ?? item.hitRate ?? 0);
+          return {
+            name: item.name || item.tier || item.layer || 'Cache',
+            rate: hitRate <= 1 ? hitRate * 100 : hitRate,
+          };
+        });
+        setKpi({
+          ...mockKpi,
+          totalTraces24h: Number(overview.total_traces ?? overview.total_traces_24h ?? 0),
+          p50LatencyMs: Number(overview.p50_latency_ms ?? 0),
+          p95LatencyMs: Number(overview.p95_latency_ms ?? 0),
+          tokensPerSec: Number(overview.avg_tokens_per_sec ?? 0),
+          avgTtftMs: Number(overview.avg_ttft_ms ?? 0),
+          processRamMb: Number(overview.process_ram_mb ?? 0),
+          cacheBreakdown,
+          cacheHitOverall: cacheBreakdown.length
+            ? Number((cacheBreakdown.reduce((sum, item) => sum + item.rate, 0) / cacheBreakdown.length).toFixed(1))
+            : 0,
+          sparkline: [],
+          totalDeltaPct: '',
+          llmModel: overview.model_name || 'Live model metrics',
+        });
+      } else {
+        setKpi(mockKpi);
+        usingFallback.push('overview');
+      }
+
+      if (topologyResult.status === 'fulfilled') {
+        try {
+          setTopology(await getPipelineMetrics(topologyResult.value));
+        } catch {
+          setTopology(mockTopology);
+          usingFallback.push('graph metrics');
+        }
+      } else {
+        setTopology(mockTopology);
+        usingFallback.push('pipeline graph');
+      }
+      setSessions(
+        sessionsResult.status === 'fulfilled' && sessionsResult.value.length
+          ? sessionsResult.value
+          : (usingFallback.push('sessions'), mockSessions)
+      );
+      setRegistry(
+        registryResult.status === 'fulfilled' && registryResult.value.models.length
+          ? registryResult.value
+          : (usingFallback.push('registry'), mockRegistry)
+      );
+      setRagAnalytics(
+        ragResult.status === 'fulfilled' && ragResult.value.recentRrfSamples.length
+          ? ragResult.value
+          : (usingFallback.push('RAG samples'), mockRag)
+      );
+      setSourceNotice(usingFallback.length
+        ? `Demo fallback active for ${usingFallback.join(', ')}.`
+        : 'Live API data');
+      setIsLoading(false);
+    };
+
+    load().catch((error) => {
+      if (!active) return;
+      console.error('Unable to load observability dashboard:', error);
+      setSourceNotice('Unable to load dashboard data.');
+      setIsLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [demoMode, refreshTick]);
+
+  useEffect(() => {
+    let active = true;
+    const loadTraces = async () => {
+      setTraceError('');
+      let nextTraces;
+      if (demoMode) {
+        nextTraces = await listTraces(filters);
+        if (active) setTraces(nextTraces);
+        return;
+      }
+      try {
+        const result = await getTraces(filters);
+        if (!active) return;
+        if (result.traces.length) {
+          nextTraces = result.traces;
+        } else {
+          nextTraces = await listTraces(filters);
+          setSourceNotice('No live traces returned; showing matching demo scenarios.');
+        }
+      } catch (error) {
+        if (!active) return;
+        nextTraces = await listTraces(filters);
+        setTraceError(error.message);
+        setSourceNotice('Live API unavailable; showing demo traces.');
+      }
+      if (!active) return;
+      setTraces(nextTraces);
+      setSelectedTrace((prev) => (prev && nextTraces.some((trace) => trace.id === prev.id) ? prev : null));
+    };
+    loadTraces().catch((error) => {
+      if (active) setTraceError(error.message);
+    });
+    return () => {
+      active = false;
+    };
+  }, [filters, demoMode, refreshTick]);
+
+  useEffect(() => {
+    if (!autoRefresh || !['traces', 'sessions'].includes(activeNav)) return undefined;
+    const timer = setInterval(refreshDashboard, 15000);
+    return () => clearInterval(timer);
+  }, [autoRefresh, activeNav, refreshDashboard]);
+
+  const handleSelectTrace = async (trace) => {
+    setTraceDetailLoading(true);
     setInspectedNode(null);
+    try {
+      if (demoMode) {
+        setSelectedTrace(await getTraceById(trace.id));
+      } else {
+        try {
+          setSelectedTrace(await getTraceDetail(trace.id));
+        } catch (error) {
+          setSelectedTrace(await getTraceById(trace.id));
+          setSourceNotice(`Trace detail unavailable (${error.message}); showing demo detail.`);
+        }
+      }
+    } finally {
+      setTraceDetailLoading(false);
+    }
   };
 
   const handleCloseTraceDetail = () => {
@@ -144,10 +315,30 @@ export default function ObservabilityDashboard() {
     if (found) setInspectedNode(found);
   };
 
-  const handleResetSession = async (sessionId) => {
-    const updated = await resetSessionWindow(sessionId);
-    setSessions(updated);
+  const handleResetSession = async (session) => {
+    if (demoMode) {
+      setSessions(await resetSessionWindow(session.id));
+      return;
+    }
+    await resetActiveSession(session);
+    setSessions(await getActiveSessions());
+    refreshDashboard();
   };
+
+  const loadSessionContextPreview = useCallback(async (session) => {
+    if (demoMode) return getContextPreview(session);
+    try {
+      const response = await getSessionContextPreview(session);
+      const context = typeof response === 'string'
+        ? response
+        : response?.context || response?.context_preview || response?.context_text || response?.prompt_context || response?.text || '';
+      const text = typeof context === 'string' ? context : context.text || context.context_text || context.prompt_context || '';
+      return { text, json: response };
+    } catch (error) {
+      setSourceNotice(`Session context unavailable (${error.message}); showing demo context.`);
+      return getContextPreview(session);
+    }
+  }, [demoMode]);
 
   const resetFilters = () => {
     setFilters({
@@ -231,6 +422,27 @@ export default function ObservabilityDashboard() {
         {/* Bottom Controls: Theme Switch + WhatsApp Sim Link */}
         <div className="p-2.5 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
           <button
+            onClick={() => {
+              setDemoMode((current) => !current);
+              setSelectedTrace(null);
+            }}
+            title={demoMode ? 'Switch to live API data' : 'Switch to demo scenarios'}
+            className={`w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors ${
+              demoMode
+                ? 'bg-amber-50 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20 border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300'
+                : 'bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+            }`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${demoMode ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+            {!sidebarCollapsed && <span>{demoMode ? 'Demo Data' : 'Live API'}</span>}
+          </button>
+          {!sidebarCollapsed && (
+            <div className="px-1 text-[9px] text-slate-500 truncate" title={sourceNotice}>
+              {sourceNotice}
+            </div>
+          )}
+
+          <button
             onClick={toggleTheme}
             title={resolvedTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             className="w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
@@ -262,6 +474,11 @@ export default function ObservabilityDashboard() {
         {activeNav === 'traces' && (
           <>
             {/* Top KPI Strip (4 compact cards) */}
+            {!kpi && (
+              <div className="px-4 py-3 text-xs text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                Loading observability overview…
+              </div>
+            )}
             {kpi && (
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 p-3 border-b border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50">
                 {/* Card 1 */}
@@ -272,10 +489,10 @@ export default function ObservabilityDashboard() {
                     </div>
                     <div className="mt-1 flex items-baseline gap-2">
                       <span className="text-lg font-bold font-mono text-slate-900 dark:text-white">
-                        {kpi.totalTraces24h.toLocaleString()}
+                        {Number(kpi.totalTraces24h || 0).toLocaleString()}
                       </span>
                       <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
-                        {kpi.totalDeltaPct}
+                        {kpi.totalDeltaPct || (isLoading ? 'Loading…' : '')}
                       </span>
                     </div>
                   </div>
@@ -309,7 +526,7 @@ export default function ObservabilityDashboard() {
                       {kpi.tokensPerSec} tok/s • {kpi.avgTtftMs}ms TTFT
                     </span>
                   </div>
-                  <div className="text-[10px] font-mono text-slate-500">{kpi.llmModel}</div>
+                  <div className="text-[10px] font-mono text-slate-500">{kpi.llmModel}{kpi.processRamMb ? ` • ${kpi.processRamMb} MB RAM` : ''}</div>
                 </div>
 
                 {/* Card 4 */}
@@ -403,17 +620,38 @@ export default function ObservabilityDashboard() {
                 <RotateCcw className="w-3 h-3" />
                 Reset
               </button>
+              <button
+                type="button"
+                onClick={refreshDashboard}
+                disabled={isLoading}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-300"
+              >
+                <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+                <input type="checkbox" checked={autoRefresh} onChange={(event) => setAutoRefresh(event.target.checked)} />
+                Auto 15s
+              </label>
+              <span className="text-[10px] text-slate-500" role="status">{sourceNotice}</span>
+              {traceError && <span className="text-[10px] text-rose-600 dark:text-rose-400">{traceError}</span>}
             </div>
 
             {/* Live Traces Workspace: Full-Width Table by Default; on Row Click -> 2-Col Summary Left + Graph Right */}
             <div className="flex-1 flex min-h-0 overflow-hidden">
               {!selectedTrace ? (
-                <div className="flex-1 flex flex-col min-w-0 bg-white dark:bg-slate-950">
+                <div className="relative flex-1 flex flex-col min-w-0 bg-white dark:bg-slate-950">
                   <TraceTable
                     traces={traces}
                     selectedTraceId={null}
                     onSelectTrace={handleSelectTrace}
+                    isLoading={isLoading}
                   />
+                  {traceDetailLoading && (
+                    <div className="absolute inset-0 pointer-events-none flex items-center justify-center bg-white/40 dark:bg-slate-950/40 text-xs text-slate-600 dark:text-slate-300">
+                      Loading trace detail…
+                    </div>
+                  )}
                 </div>
               ) : (
                 <>
@@ -692,7 +930,17 @@ export default function ObservabilityDashboard() {
 
         {/* VIEW 3: SESSIONS & MEMORY */}
         {activeNav === 'sessions' && (
-          <SessionInspector sessions={sessions} onResetSession={handleResetSession} />
+          <SessionInspector
+            sessions={sessions}
+            onResetSession={handleResetSession}
+            onGetContextPreview={loadSessionContextPreview}
+            onRefresh={refreshDashboard}
+            autoRefresh={autoRefresh}
+            onAutoRefreshChange={setAutoRefresh}
+            isLoading={isLoading}
+            sourceNotice={sourceNotice}
+            demoMode={demoMode}
+          />
         )}
 
         {/* VIEW 4: PROMPT & MODEL REGISTRY */}
@@ -702,7 +950,7 @@ export default function ObservabilityDashboard() {
         {activeNav === 'rag' && <RagCacheAnalytics analytics={ragAnalytics} />}
 
         {/* VIEW 6: EVALUATIONS & GUARDRAILS */}
-        {activeNav === 'evaluations' && <EvaluationsDashboard />}
+        {activeNav === 'evaluations' && <EvaluationsDashboard demoMode={demoMode} />}
       </main>
 
       {/* Slide-Over Node Inspector Drawer */}

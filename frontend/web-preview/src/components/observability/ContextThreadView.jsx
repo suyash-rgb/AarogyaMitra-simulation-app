@@ -19,6 +19,17 @@ export default function ContextThreadView({ trace }) {
 
   return (
     <div className="h-full overflow-y-auto bg-slate-50 dark:bg-slate-950 p-4 space-y-4 text-xs text-slate-800 dark:text-slate-200">
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-3.5">
+          <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">Original query</div>
+          <p className="mt-1 leading-relaxed">{trace.rawQuery || '—'}</p>
+        </div>
+        <div className="rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-white dark:bg-slate-900/60 p-3.5">
+          <div className="text-[10px] uppercase tracking-wider text-emerald-700 dark:text-emerald-400 font-semibold">Contextualized query</div>
+          <p className="mt-1 leading-relaxed">{trace.contextualizedQuery || trace.rawQuery || '—'}</p>
+        </div>
+      </section>
+
       {/* 1-hour TTL & Turn Counter */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-3.5">

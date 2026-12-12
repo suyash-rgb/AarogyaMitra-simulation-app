@@ -15,7 +15,7 @@ const STATUS_DOT = {
   ERROR: 'bg-rose-500',
 };
 
-export default function TraceTable({ traces, selectedTraceId, onSelectTrace, isCompact = false }) {
+export default function TraceTable({ traces, selectedTraceId, onSelectTrace, isCompact = false, isLoading = false }) {
   const selectedRowRef = useRef(null);
 
   useEffect(() => {
@@ -27,8 +27,10 @@ export default function TraceTable({ traces, selectedTraceId, onSelectTrace, isC
   if (!traces.length) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-950">
-        <p className="text-sm font-medium text-slate-700 dark:text-slate-300">No traces match current filters</p>
-        <p className="text-xs text-slate-500 mt-1">Try clearing search or resetting intent/status dropdowns.</p>
+        <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+          {isLoading ? 'Loading traces…' : 'No traces match current filters'}
+        </p>
+        {!isLoading && <p className="text-xs text-slate-500 mt-1">Try clearing search or resetting intent/status dropdowns.</p>}
       </div>
     );
   }

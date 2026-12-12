@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { RotateCcw, Clock, Code, FileText, Layers, ArrowRightLeft } from 'lucide-react';
+import { RotateCcw, Clock, Code, FileText, Layers, ArrowRightLeft, RefreshCw } from 'lucide-react';
 import { INTENT_META } from '../../data/mockTraces';
-import { getContextPreview } from '../../services/mockTelemetryAdapter';
 
 function formatTtl(seconds) {
   const mins = Math.floor(seconds / 60);
@@ -9,29 +8,68 @@ function formatTtl(seconds) {
   return `${mins}m ${String(secs).padStart(2, '0')}s remaining`;
 }
 
-export default function SessionInspector({ sessions, onResetSession }) {
+export default function SessionInspector({
+  sessions,
+  onResetSession,
+  onGetContextPreview,
+  onRefresh,
+  autoRefresh,
+  onAutoRefreshChange,
+  isLoading,
+  sourceNotice,
+  demoMode,
+}) {
   const [selectedId, setSelectedId] = useState(sessions[0]?.id || null);
   const [previewMode, setPreviewMode] = useState('text'); // 'text' | 'json'
   const [previewData, setPreviewData] = useState({ text: '', json: {} });
   const [resetBanner, setResetBanner] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [isResetting, setIsResetting] = useState(false);
 
   const selectedSession = sessions.find((s) => s.id === selectedId) || sessions[0] || null;
 
   useEffect(() => {
     let active = true;
-    getContextPreview(selectedSession).then((res) => {
-      if (active) setPreviewData(res);
-    });
+    if (!selectedSession) {
+      setPreviewData({ text: '', json: {} });
+      return () => {
+        active = false;
+      };
+    }
+    setPreviewLoading(true);
+    setActionError('');
+    onGetContextPreview(selectedSession)
+      .then((res) => {
+        if (active) setPreviewData({
+          text: typeof res.text === 'string' ? res.text : '',
+          json: res.json || {},
+        });
+      })
+      .catch((error) => {
+        if (active) setActionError(`Unable to load session context: ${error.message}`);
+      })
+      .finally(() => {
+        if (active) setPreviewLoading(false);
+      });
     return () => {
       active = false;
     };
-  }, [selectedSession]);
+  }, [selectedSession, onGetContextPreview]);
 
   const handleReset = async () => {
     if (!selectedSession) return;
-    await onResetSession(selectedSession.id);
-    setResetBanner(true);
-    setTimeout(() => setResetBanner(false), 2200);
+    setIsResetting(true);
+    setActionError('');
+    try {
+      await onResetSession(selectedSession);
+      setResetBanner(true);
+      setTimeout(() => setResetBanner(false), 2200);
+    } catch (error) {
+      setActionError(`Unable to reset the session window: ${error.message}`);
+    } finally {
+      setIsResetting(false);
+    }
   };
 
   return (
@@ -45,12 +83,27 @@ export default function SessionInspector({ sessions, onResetSession }) {
             </h2>
             <p className="text-[11px] text-slate-500">Keyed by (deviceId, conversation_id)</p>
           </div>
-          <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] text-slate-700 dark:text-slate-300">
-            {sessions.length} active
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+              {sessions.length} active
+            </span>
+            <button type="button" onClick={onRefresh} disabled={isLoading} title="Refresh sessions" className="p-1.5 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50">
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            </button>
+            <label className="flex items-center gap-1 text-[10px] text-slate-500">
+              <input type="checkbox" checked={autoRefresh} onChange={(event) => onAutoRefreshChange(event.target.checked)} />
+              15s
+            </label>
+          </div>
         </div>
+        <div className="px-4 pb-2 text-[10px] text-slate-500" role="status">{sourceNotice}</div>
 
         <div className="flex-1 overflow-y-auto divide-y divide-slate-200/80 dark:divide-slate-800/80">
+          {!sessions.length && (
+            <div className="p-6 text-center text-xs text-slate-500">
+              {isLoading ? 'Loading active sessions…' : 'No active sessions are available.'}
+            </div>
+          )}
           {sessions.map((sess) => {
             const isSelected = sess.id === selectedSession?.id;
             const intentMeta = INTENT_META[sess.activeIntent] || INTENT_META.OUT_OF_SCOPE_GENERAL;
@@ -130,18 +183,20 @@ export default function SessionInspector({ sessions, onResetSession }) {
             <div className="flex items-center gap-2">
               {resetBanner && (
                 <span className="px-2.5 py-1 rounded bg-emerald-100 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-300 text-xs">
-                  Window reset (mocked)
+                    Window reset {demoMode ? '(demo)' : ''}
                 </span>
               )}
               <button
                 onClick={handleReset}
+                  disabled={isResetting}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/25 border border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 text-xs font-medium transition-colors"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Reset Window
+                  <RotateCcw className={`w-3.5 h-3.5 ${isResetting ? 'animate-spin' : ''}`} />
+                  {isResetting ? 'Resetting…' : 'Reset Window'}
               </button>
             </div>
           </div>
+          {actionError && <p className="px-5 py-2 text-xs text-rose-600 dark:text-rose-400" role="alert">{actionError}</p>}
 
           <div className="flex-1 overflow-y-auto p-5 space-y-5">
             {/* Bilingual Turn History */}
@@ -156,13 +211,13 @@ export default function SessionInspector({ sessions, onResetSession }) {
                 </span>
               </div>
 
-              {selectedSession.messages.length === 0 ? (
+              {!selectedSession.messages?.length ? (
                 <div className="p-6 rounded-xl border border-dashed border-slate-300 dark:border-slate-800 text-center text-xs text-slate-500">
                   Session memory window is empty (reset). New turns will populate here.
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {selectedSession.messages.map((msg, i) => (
+                  {                  selectedSession.messages.map((msg, i) => (
                     <div
                       key={i}
                       className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 p-3.5 space-y-2 text-xs"
@@ -237,8 +292,10 @@ export default function SessionInspector({ sessions, onResetSession }) {
               </div>
 
               <pre className="p-3 rounded-lg bg-slate-900 dark:bg-slate-950 border border-slate-800 font-mono text-[11px] text-amber-200 whitespace-pre-wrap overflow-x-auto">
-                {previewMode === 'text'
-                  ? previewData.text
+                {previewLoading
+                  ? 'Loading exact context preview…'
+                  : previewMode === 'text'
+                  ? previewData.text || 'No context preview was returned.'
                   : JSON.stringify(previewData.json, null, 2)}
               </pre>
             </section>

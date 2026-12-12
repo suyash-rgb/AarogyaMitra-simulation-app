@@ -122,6 +122,14 @@ export default function PipelineGraph({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isMaximized]);
 
+  if (!nodes.length) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-xs text-slate-500">
+        Loading pipeline graph…
+      </div>
+    );
+  }
+
   const handleManualZoomSubmit = () => {
     const parsed = parseInt(zoomInput, 10);
     if (!Number.isNaN(parsed)) {
@@ -525,6 +533,9 @@ export default function PipelineGraph({
             <div
               key={node.id}
               data-node-card="true"
+              title={node.heatmapBuckets?.length
+                ? `Avg ${node.avgMs}ms • P50 ${node.p50Ms ?? '—'}ms • P95 ${node.p95Ms ?? '—'}ms • Buckets: ${node.heatmapBuckets.map((bucket) => typeof bucket === 'object' ? JSON.stringify(bucket) : bucket).join(', ')}`
+                : `Avg latency: ${node.avgMs}ms`}
               onClick={() => onSelectNode?.(node)}
               style={{
                 left: `${node.x}px`,
