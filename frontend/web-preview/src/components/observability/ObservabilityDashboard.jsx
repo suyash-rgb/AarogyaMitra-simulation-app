@@ -20,6 +20,8 @@ import {
   ArrowLeft,
   X,
   RefreshCw,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { INTENT_CLASSES, INTENT_META } from '../../data/mockTraces';
 import { useTheme } from '../../context/ThemeContext';
@@ -63,6 +65,7 @@ const NAV_ITEMS = [
   { id: 'rag', label: 'RAG & Cache Analytics', icon: Database },
   { id: 'evaluations', label: 'Evaluations & Guardrails', icon: ShieldCheck },
 ];
+const TRACE_PAGE_SIZE = 25;
 
 function MiniSparkline({ values = [] }) {
   if (!values.length) return null;
@@ -101,6 +104,9 @@ export default function ObservabilityDashboard() {
   const [isLoading, setIsLoading] = useState(true);
   const [sourceNotice, setSourceNotice] = useState('');
   const [traceError, setTraceError] = useState('');
+  const [tracePage, setTracePage] = useState(1);
+  const [traceCount, setTraceCount] = useState(0);
+  const [isTracesLoading, setIsTracesLoading] = useState(false);
 
   const [kpi, setKpi] = useState(null);
   const [topology, setTopology] = useState({ zones: [], nodes: [], edges: [] });
@@ -246,31 +252,54 @@ export default function ObservabilityDashboard() {
   useEffect(() => {
     let active = true;
     const loadTraces = async () => {
+      setIsTracesLoading(true);
       setTraceError('');
       let nextTraces;
-      if (demoMode) {
-        nextTraces = await listTraces(filters);
-        if (active) setTraces(nextTraces);
-        return;
-      }
+      const getDemoPage = async () => {
+        const demoTraces = await listTraces(filters);
+        const fallbackPage = Math.min(tracePage, Math.max(1, Math.ceil(demoTraces.length / TRACE_PAGE_SIZE)));
+        if (fallbackPage !== tracePage) setTracePage(fallbackPage);
+        setTraceCount(demoTraces.length);
+        return demoTraces.slice((fallbackPage - 1) * TRACE_PAGE_SIZE, fallbackPage * TRACE_PAGE_SIZE);
+      };
+
       try {
-        const result = await getTraces(filters);
-        if (!active) return;
-        if (result.traces.length) {
-          nextTraces = result.traces;
+        if (demoMode) {
+          nextTraces = await getDemoPage();
         } else {
-          nextTraces = await listTraces(filters);
-          setSourceNotice('No live traces returned; showing matching demo scenarios.');
+          try {
+            const result = await getTraces(filters, {
+              limit: TRACE_PAGE_SIZE,
+              offset: (tracePage - 1) * TRACE_PAGE_SIZE,
+            });
+            if (!active) return;
+            setTraceCount(result.count);
+            const lastPage = Math.max(1, Math.ceil(result.count / TRACE_PAGE_SIZE));
+            if (tracePage > lastPage) {
+              setTracePage(lastPage);
+              return;
+            }
+            if (result.traces.length) {
+              nextTraces = result.traces.slice(0, TRACE_PAGE_SIZE);
+            } else {
+              nextTraces = await getDemoPage();
+              setSourceNotice('No live traces returned; showing matching demo scenarios.');
+            }
+          } catch (error) {
+            if (!active) return;
+            nextTraces = await getDemoPage();
+            setTraceError(error.message);
+            setSourceNotice('Live API unavailable; showing demo traces.');
+          }
         }
-      } catch (error) {
         if (!active) return;
-        nextTraces = await listTraces(filters);
-        setTraceError(error.message);
-        setSourceNotice('Live API unavailable; showing demo traces.');
+        setTraces(nextTraces);
+        setSelectedTrace((prev) => (prev && nextTraces.some((trace) => trace.id === prev.id) ? prev : null));
+      } catch (error) {
+        if (active) setTraceError(error.message);
+      } finally {
+        if (active) setIsTracesLoading(false);
       }
-      if (!active) return;
-      setTraces(nextTraces);
-      setSelectedTrace((prev) => (prev && nextTraces.some((trace) => trace.id === prev.id) ? prev : null));
     };
     loadTraces().catch((error) => {
       if (active) setTraceError(error.message);
@@ -278,7 +307,7 @@ export default function ObservabilityDashboard() {
     return () => {
       active = false;
     };
-  }, [filters, demoMode, refreshTick]);
+  }, [filters, demoMode, refreshTick, tracePage]);
 
   useEffect(() => {
     if (!autoRefresh || !['traces', 'sessions'].includes(activeNav)) return undefined;
@@ -341,6 +370,7 @@ export default function ObservabilityDashboard() {
   }, [demoMode]);
 
   const resetFilters = () => {
+    setTracePage(1);
     setFilters({
       search: '',
       intent: 'ALL',
@@ -349,6 +379,15 @@ export default function ObservabilityDashboard() {
       languageTag: 'ALL',
     });
   };
+
+  const updateTraceFilters = (updater) => {
+    setTracePage(1);
+    setFilters(updater);
+  };
+
+  const tracePageCount = Math.max(1, Math.ceil(traceCount / TRACE_PAGE_SIZE));
+  const firstTraceOnPage = traceCount === 0 ? 0 : (tracePage - 1) * TRACE_PAGE_SIZE + 1;
+  const lastTraceOnPage = Math.min(tracePage * TRACE_PAGE_SIZE, traceCount);
 
   const toggleTheme = () => {
     setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
@@ -425,6 +464,7 @@ export default function ObservabilityDashboard() {
             onClick={() => {
               setDemoMode((current) => !current);
               setSelectedTrace(null);
+              setTracePage(1);
             }}
             title={demoMode ? 'Switch to live API data' : 'Switch to demo scenarios'}
             className={`w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors ${
@@ -559,7 +599,7 @@ export default function ObservabilityDashboard() {
                 <input
                   type="text"
                   value={filters.search}
-                  onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
+                  onChange={(e) => updateTraceFilters((f) => ({ ...f, search: e.target.value }))}
                   placeholder="Search trace_id, deviceId, conversation_id, or query..."
                   className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700/80 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                 />
@@ -567,7 +607,7 @@ export default function ObservabilityDashboard() {
 
               <select
                 value={filters.intent}
-                onChange={(e) => setFilters((f) => ({ ...f, intent: e.target.value }))}
+                onChange={(e) => updateTraceFilters((f) => ({ ...f, intent: e.target.value }))}
                 className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
               >
                 <option value="ALL">Intent: All (6)</option>
@@ -580,7 +620,7 @@ export default function ObservabilityDashboard() {
 
               <select
                 value={filters.track}
-                onChange={(e) => setFilters((f) => ({ ...f, track: e.target.value }))}
+                onChange={(e) => updateTraceFilters((f) => ({ ...f, track: e.target.value }))}
                 className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
               >
                 <option value="ALL">Track: All</option>
@@ -590,7 +630,7 @@ export default function ObservabilityDashboard() {
 
               <select
                 value={filters.status}
-                onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}
+                onChange={(e) => updateTraceFilters((f) => ({ ...f, status: e.target.value }))}
                 className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
               >
                 <option value="ALL">Status: All</option>
@@ -602,7 +642,7 @@ export default function ObservabilityDashboard() {
 
               <select
                 value={filters.languageTag}
-                onChange={(e) => setFilters((f) => ({ ...f, languageTag: e.target.value }))}
+                onChange={(e) => updateTraceFilters((f) => ({ ...f, languageTag: e.target.value }))}
                 className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
               >
                 <option value="ALL">Lang: All</option>
@@ -623,10 +663,10 @@ export default function ObservabilityDashboard() {
               <button
                 type="button"
                 onClick={refreshDashboard}
-                disabled={isLoading}
+                disabled={isLoading || isTracesLoading}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700/80 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-300"
               >
-                <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-3 h-3 ${isLoading || isTracesLoading ? 'animate-spin' : ''}`} />
                 Refresh
               </button>
               <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
@@ -645,13 +685,41 @@ export default function ObservabilityDashboard() {
                     traces={traces}
                     selectedTraceId={null}
                     onSelectTrace={handleSelectTrace}
-                    isLoading={isLoading}
+                    isLoading={isTracesLoading}
                   />
                   {traceDetailLoading && (
                     <div className="absolute inset-0 pointer-events-none flex items-center justify-center bg-white/40 dark:bg-slate-950/40 text-xs text-slate-600 dark:text-slate-300">
                       Loading trace detail…
                     </div>
                   )}
+                  <div className="flex items-center justify-between gap-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-2 text-[11px] text-slate-500">
+                    <span>
+                      Showing {firstTraceOnPage}–{lastTraceOnPage} of {traceCount} traces
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label="Previous trace page"
+                        disabled={tracePage <= 1 || isTracesLoading}
+                        onClick={() => setTracePage((page) => Math.max(1, page - 1))}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 px-2 py-1 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        <ChevronLeft className="w-3 h-3" />
+                        Previous
+                      </button>
+                      <span className="font-mono whitespace-nowrap">Page {tracePage} of {tracePageCount}</span>
+                      <button
+                        type="button"
+                        aria-label="Next trace page"
+                        disabled={tracePage >= tracePageCount || isTracesLoading}
+                        onClick={() => setTracePage((page) => Math.min(tracePageCount, page + 1))}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 px-2 py-1 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        Next
+                        <ChevronRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
               ) : (
                 <>

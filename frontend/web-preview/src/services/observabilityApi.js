@@ -276,8 +276,8 @@ export async function getObservabilityOverview() {
   return request('/api/v1/observability/overview');
 }
 
-export async function getTraces(filters = {}) {
-  const params = new URLSearchParams({ limit: '50' });
+export async function getTraces(filters = {}, { limit = 25, offset = 0 } = {}) {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   const keys = { intent: 'intent', track: 'track', status: 'status', languageTag: 'lang', search: 'search' };
   Object.entries(keys).forEach(([key, param]) => {
     if (filters[key] && filters[key] !== 'ALL') params.set(param, filters[key]);
